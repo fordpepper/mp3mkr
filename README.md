@@ -7,7 +7,26 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Songs come from YouTube, in the explicit version when there is one.
 - Title, artist, album, track number, year, genre and cover art are written into each file.
 - Songs removed from the playlist are removed from the folder (can be turned off).
-- Checks for changes on a schedule, also in the background, optionally only on Wi-Fi.
+- File names follow a pattern you type, for example `ar - t` → `Artist - Title.mp3`.
+- Downloads can be paused and resumed.
+- Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
+  it has something to do; on Android an alarm wakes it for each check.
+
+![mp3mkr](docs/screenshot.png)
+
+## File name codes
+
+| Code | Becomes | Code | Becomes |
+|------|---------|------|---------|
+| `t`  | title | `n`  | position in the playlist (01, 02, …) |
+| `ar` | artist | `tn` | track number on the album |
+| `fa` | main artist | `d`  | disc number |
+| `a`  | album | `y`  | year |
+| `aa` | album artist | `g`  | genre |
+| `p`  | playlist name | | |
+
+Codes are whole words; everything else is kept as typed. Text in `'quotes'` is
+never replaced. When a value is missing, the separators around it are dropped.
 
 ## Download
 
@@ -15,9 +34,9 @@ Get the newest version from **Releases**:
 
 | System  | File          | How to start |
 |---------|---------------|--------------|
-| Linux   | `mp3mkr`      | Make it executable and run it once. It adds itself to your app menu. |
-| Windows | `mp3mkr.exe`  | Run it once. It adds itself to the Start menu. |
-| Android | `mp3mkr.apk`  | Open it on the phone and allow installing. Share a playlist to mp3mkr to add it. |
+| Android | `mp3mkr-android.apk` | Open it on the phone and allow installing. Share a playlist to mp3mkr to add it. |
+| Windows | `mp3mkr-windows.exe` | Run it once. It adds itself to the Start menu. |
+| Linux   | `mp3mkr-linux`       | Make it executable and run it once. It adds itself to your app menu. |
 
 Everything it needs (yt-dlp, ffmpeg, a JavaScript runtime) is built in.
 

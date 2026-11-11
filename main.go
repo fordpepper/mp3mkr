@@ -103,6 +103,7 @@ type Config struct {
 	YtdlpVer  string      `json:"ytdlpVersion"`
 	Settings  *Settings   `json:"settings,omitempty"`
 	LastDaily string      `json:"lastDaily,omitempty"` // date of the last daily check
+	LastAuto  time.Time   `json:"lastAuto,omitempty"`  // last automatic check
 }
 
 type Track struct {
@@ -134,11 +135,18 @@ type Manifest struct {
 }
 
 type MEntry struct {
-	File   string `json:"file"`
-	Title  string `json:"title"`
-	Artist string `json:"artist"`
-	Dur    int    `json:"dur"`
-	YT     string `json:"yt"`
+	File        string `json:"file"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Dur         int    `json:"dur"`
+	YT          string `json:"yt"`
+	Album       string `json:"album,omitempty"` // the rest is for file name patterns
+	AlbumArtist string `json:"albumArtist,omitempty"`
+	TrackNo     int    `json:"trackNo,omitempty"`
+	DiscNo      int    `json:"discNo,omitempty"`
+	Year        string `json:"year,omitempty"`
+	Genre       string `json:"genre,omitempty"`
+	Tagged      bool   `json:"tagged,omitempty"` // tags of an older file were read
 }
 
 // ---------------------------------------------------------------- globals
@@ -210,6 +218,7 @@ func main() {
 	loadConfig()
 	go setupTools()
 	go scheduler()
+	go idleQuit()
 	if !appMode() {
 		go installApp()
 	}
@@ -298,40 +307,6 @@ type Hub struct {
 	subs map[chan []byte]bool
 }
 
-// quitWhenClosed stops the app once its window has been closed. It waits a
-// little (a reload reconnects within a second) and lets a running sync finish.
-func quitWhenClosed() {
-	mu.Lock()
-	stay := settings().Background
-	mu.Unlock()
-	if noBrowser || stay || appMode() { // background service, set to keep running, or the Android app decides
-		return
-	}
-	open := func() bool { hub.mu.Lock(); defer hub.mu.Unlock(); return len(hub.subs) > 0 }
-	for t := time.Now(); time.Since(t) < 12*time.Second; time.Sleep(time.Second) {
-		if open() {
-			return
-		}
-	}
-	for {
-		if open() {
-			return
-		}
-		mu.Lock()
-		busy := false
-		for _, p := range cfg.Playlists {
-			busy = busy || p.State == "syncing"
-		}
-		mu.Unlock()
-		if !busy {
-			break
-		}
-		time.Sleep(2 * time.Second)
-	}
-	log.Println("window closed, quitting")
-	stopApp()
-}
-
 func (h *Hub) send(event string, v any) {
 	b, _ := json.Marshal(v)
 	msg := []byte("event: " + event + "\ndata: " + string(b) + "\n\n")
@@ -358,7 +333,7 @@ func init() {
 	go func() {
 		for range pushPending {
 			hub.send("state", snapshot())
-			holdAwake(busyNow())
+			holdAwake(busyNow() && !pausedAll.Load())
 			time.Sleep(200 * time.Millisecond)
 		}
 	}()
@@ -400,7 +375,7 @@ func snapshot() any {
 		pls[i] = *p
 	}
 	return map[string]any{"tools": t, "playlists": pls, "lastRoot": cfg.LastRoot, "defaultRoot": defaultRoot(),
-		"os": osName(), "settings": *settings()}
+		"os": osName(), "settings": *settings(), "paused": pausedAll.Load(), "codes": nameCodes}
 }
 
 // ---------------------------------------------------------------- HTTP API
@@ -440,7 +415,8 @@ func routes(m *http.ServeMux) {
 		hub.mu.Lock()
 		hub.subs[c] = true
 		hub.mu.Unlock()
-		defer func() { hub.mu.Lock(); delete(hub.subs, c); hub.mu.Unlock(); go quitWhenClosed() }()
+		hadWindow.Store(true)
+		defer func() { hub.mu.Lock(); delete(hub.subs, c); hub.mu.Unlock() }()
 		b, _ := json.Marshal(snapshot())
 		fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
 		fl.Flush()
@@ -550,7 +526,10 @@ func routes(m *http.ServeMux) {
 		openPath(dir)
 		return nil, nil
 	})
+	post("/api/pause", apiPause)
 	post("/api/quit", func(b map[string]any) (any, error) {
+		noWake.Store(true) // quit means quit: no checks until mp3mkr is opened again
+		appMsg("NEXT", "0")
 		go func() { time.Sleep(200 * time.Millisecond); stopApp() }()
 		return nil, nil
 	})
@@ -1878,7 +1857,15 @@ type syncRun struct {
 	covers  map[string][]byte
 	tmp     string
 	retries bool
-	total   int // songs in the playlist (for "01 Title" names)
+	total   int    // songs in the playlist (for "01 Title" names)
+	name    string // playlist name (for file name patterns)
+
+	// pause
+	paused   bool
+	resume   chan struct{} // closed when the pause ends
+	pausedAt time.Time
+	procs    map[*exec.Cmd]bool // running downloads
+	halted   map[*exec.Cmd]bool // stopped by a pause: their songs go back in the queue
 }
 
 type dlStat struct {
@@ -1952,11 +1939,13 @@ func syncPlaylist(p *Playlist) {
 	for _, t := range added {
 		redo[t.ID] = true
 	}
-	used := renameToTitles(dir, f.Tracks, man, redo)
+	used := renameToTitles(dir, f.Tracks, man, redo, f.Name)
 	os.Remove(filepath.Join(dir, sanitize(p.Dir)+".m3u8")) // older versions wrote one
 	saveManifest(dir, man)
 
-	r := &syncRun{p: p, dir: dir, man: man, used: used, speeds: map[string]dlStat{}, covers: map[string][]byte{}, total: len(f.Tracks)}
+	r := &syncRun{p: p, dir: dir, man: man, used: used, speeds: map[string]dlStat{}, covers: map[string][]byte{}, total: len(f.Tracks), name: f.Name}
+	r.register()
+	defer r.unregister()
 
 	if len(added) > 0 {
 		todo := make([]*Track, len(added))
@@ -1983,6 +1972,7 @@ func syncPlaylist(p *Playlist) {
 		}
 	}
 
+	renameToTitles(dir, f.Tracks, man, nil, f.Name) // the pattern may have changed meanwhile
 	man.Order = man.Order[:0]
 	for _, t := range f.Tracks {
 		if _, ok := man.Tracks[t.ID]; ok {
@@ -2018,6 +2008,7 @@ func (r *syncRun) findSongs(todo []*Track) []*Track {
 		go func() {
 			defer wg.Done()
 			for t := range jobs {
+				r.waitResume()
 				if p.Service != "apple" {
 					yt := p.Service == "youtube"
 					if !enrichDeezer(t, yt) {
@@ -2069,6 +2060,11 @@ func (r *syncRun) startMeter() func() {
 			case <-tk.C:
 			}
 			r.mu.Lock()
+			if r.paused {
+				r.mu.Unlock()
+				eta = 0
+				continue
+			}
 			speed := 0.0
 			for id, s := range r.speeds {
 				if time.Since(s.at) < 4*time.Second {
@@ -2141,27 +2137,47 @@ func (r *syncRun) downloadAll(tracks []*Track, procs int) []*Track {
 		}()
 	}
 
+	// a queue rather than a channel: a pause puts stopped batches back in front
 	const batchSize = 6
-	batches := make(chan []*Track)
+	var queue [][]*Track
+	for i := 0; i < len(tracks); i += batchSize {
+		queue = append(queue, tracks[i:min(i+batchSize, len(tracks))])
+	}
 	var failed []*Track
-	var fmu sync.Mutex
+	var qmu sync.Mutex
+	qc := sync.NewCond(&qmu)
+	inflight := 0
 	var dlWG sync.WaitGroup
 	for w := 0; w < procs; w++ {
 		dlWG.Add(1)
 		go func() {
 			defer dlWG.Done()
-			for b := range batches {
-				bad := r.runBatch(b, encQ)
-				fmu.Lock()
+			for {
+				r.waitResume()
+				qmu.Lock()
+				for len(queue) == 0 && inflight > 0 {
+					qc.Wait()
+				}
+				if len(queue) == 0 {
+					qmu.Unlock()
+					return
+				}
+				b := queue[0]
+				queue = queue[1:]
+				inflight++
+				qmu.Unlock()
+				bad, again := r.runBatch(b, encQ)
+				qmu.Lock()
+				inflight--
 				failed = append(failed, bad...)
-				fmu.Unlock()
+				if len(again) > 0 {
+					queue = append([][]*Track{again}, queue...)
+				}
+				qc.Broadcast()
+				qmu.Unlock()
 			}
 		}()
 	}
-	for i := 0; i < len(tracks); i += batchSize {
-		batches <- tracks[i:min(i+batchSize, len(tracks))]
-	}
-	close(batches)
 	dlWG.Wait()
 	close(encQ)
 	encWG.Wait()
@@ -2192,7 +2208,8 @@ func containsTrack(ts []*Track, t *Track) bool {
 
 var reYtErr = regexp.MustCompile(`^ERROR: \[[^\]]+\] ([\w-]{11}): (.*)$`)
 
-func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) []*Track {
+// runBatch returns the songs that failed and the songs a pause stopped.
+func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) (failed, again []*Track) {
 	byID := map[string][]*Track{}
 	var urls strings.Builder
 	for _, t := range batch {
@@ -2206,7 +2223,7 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) []*Track {
 		for _, t := range batch {
 			t.err = err.Error()
 		}
-		return batch
+		return batch, nil
 	}
 	list.WriteString(urls.String())
 	list.Close()
@@ -2221,14 +2238,16 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) []*Track {
 	}
 	cmd.Env = toolEnv()
 	hideWindow(cmd)
+	ownGroup(cmd)
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		for _, t := range batch {
 			t.err = err.Error()
 		}
-		return batch
+		return batch, nil
 	}
+	r.trackProc(cmd, true)
 	got := map[string]bool{}
 	errs := map[string]string{}
 	var lastErr string
@@ -2284,10 +2303,19 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) []*Track {
 	}
 	rw.Wait()
 	cmd.Wait()
+	r.trackProc(cmd, false)
+	halted := r.wasHalted(cmd)
 
-	var failed []*Track
 	for id, ts := range byID {
 		if got[id] {
+			continue
+		}
+		if halted {
+			r.dropPartial(id)
+			r.mu.Lock()
+			delete(r.speeds, id)
+			r.mu.Unlock()
+			again = append(again, ts...)
 			continue
 		}
 		msg := errs[id]
@@ -2305,8 +2333,9 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) []*Track {
 	r.mu.Lock()
 	r.done += len(failed)
 	r.mu.Unlock()
+	sort.Slice(again, func(i, j int) bool { return again[i].Index < again[j].Index })
 	r.publish("")
-	return failed
+	return failed, again
 }
 
 func (r *syncRun) publish(name string) {
@@ -2361,7 +2390,7 @@ func (r *syncRun) finish(j encJob) {
 		defer os.Remove(coverPath)
 	}
 	r.mu.Lock()
-	file := uniqueName(sanitize(fileBase(t.Title, t.Artist, t.Index+1, r.total)), r.used)
+	file := uniqueName(sanitize(fileBase(trackInfo(t, r.total, r.name))), r.used)
 	r.used[strings.ToLower(file)] = true
 	old, hadOld := r.man.Tracks[t.ID]
 	r.mu.Unlock()
@@ -2378,7 +2407,9 @@ func (r *syncRun) finish(j encJob) {
 	t.ok = true
 	t.err = ""
 	r.mu.Lock()
-	r.man.Tracks[t.ID] = MEntry{File: file, Title: t.Title, Artist: t.Artist, Dur: t.DurMs / 1000, YT: t.YTID}
+	e := MEntry{File: file, Title: t.Title, Artist: t.Artist, Dur: t.DurMs / 1000, YT: t.YTID, Tagged: true}
+	mergeMeta(&e, t)
+	r.man.Tracks[t.ID] = e
 	saveManifest(r.dir, r.man)
 	r.mu.Unlock()
 	logf("  + %s", name)
@@ -2424,36 +2455,23 @@ func sanitize(s string) string {
 	return out
 }
 
-// fileBase is a song's file name (without .mp3) in the chosen style.
-func fileBase(title, artist string, pos, total int) string {
-	switch cur().Naming {
-	case "artist":
-		if a := fileArtist(&Track{Artist: artist, Title: title}); a != "" {
-			return a + " - " + title
-		}
-	case "number":
-		if pos > 0 {
-			w := len(strconv.Itoa(total))
-			if w < 2 {
-				w = 2
-			}
-			return fmt.Sprintf("%0*d %s", w, pos, title)
-		}
-	}
-	return title
+// fileBase is a song's file name (without .mp3) from the chosen pattern.
+func fileBase(in nameInfo) string {
+	return expandName(cur().Naming, in)
 }
 
 // renameAll applies a new file name style to every idle playlist.
 func renameAll() {
 	mu.Lock()
-	var dirs []string
+	var dirs, names []string
 	for _, p := range cfg.Playlists {
 		if p.State == "" && p.Dir != "" {
 			dirs = append(dirs, filepath.Join(p.Root, p.Dir))
+			names = append(names, p.Name)
 		}
 	}
 	mu.Unlock()
-	for _, dir := range dirs {
+	for i, dir := range dirs {
 		man := loadManifest(dir)
 		if len(man.Tracks) == 0 {
 			continue
@@ -2462,7 +2480,7 @@ func renameAll() {
 		for i, id := range man.Order {
 			tracks[i] = Track{ID: id}
 		}
-		renameToTitles(dir, tracks, man, nil)
+		renameToTitles(dir, tracks, man, nil, names[i])
 		saveManifest(dir, man)
 		mediaScan(dir)
 	}
@@ -2472,7 +2490,7 @@ func renameAll() {
 // (by default "Title.mp3"; the rest lives in the tags), renaming files from
 // older versions in place.
 // It returns the set of names in use (lower case) for new downloads.
-func renameToTitles(dir string, tracks []Track, man *Manifest, redo map[string]bool) map[string]bool {
+func renameToTitles(dir string, tracks []Track, man *Manifest, redo map[string]bool, playlist string) map[string]bool {
 	used := map[string]bool{}
 	ours := map[string]bool{}
 	for _, e := range man.Tracks {
@@ -2492,6 +2510,10 @@ func renameToTitles(dir string, tracks []Track, man *Manifest, redo map[string]b
 		if pos[t.ID] == 0 {
 			pos[t.ID] = i + 1
 		}
+		if e, ok := man.Tracks[t.ID]; ok && t.Title != "" {
+			mergeMeta(&e, &tracks[i])
+			man.Tracks[t.ID] = e
+		}
 	}
 	for _, t := range tracks {
 		if _, ok := man.Tracks[t.ID]; ok && !redo[t.ID] && !seen[t.ID] {
@@ -2508,11 +2530,9 @@ func renameToTitles(dir string, tracks []Track, man *Manifest, redo map[string]b
 	var moves []mv
 	for _, id := range order {
 		e := man.Tracks[id]
-		title := e.Title
-		if title == "" {
-			title = strings.TrimSuffix(e.File, ".mp3")
-		}
-		want := uniqueName(sanitize(fileBase(title, e.Artist, pos[id], len(tracks))), used)
+		fillFromTags(&e, filepath.Join(dir, e.File))
+		man.Tracks[id] = e
+		want := uniqueName(sanitize(fileBase(entryInfo(e, pos[id], len(tracks), playlist))), used)
 		used[strings.ToLower(want)] = true
 		if want != e.File {
 			moves = append(moves, mv{id, e.File, fmt.Sprintf(".mp3mkr-rename-%d.tmp", len(moves)), want})

@@ -3,9 +3,7 @@
 #
 #   dist/mp3mkr          Linux x86-64, yt-dlp + ffmpeg + deno built in
 #   dist/mp3mkr.exe      Windows x86-64, yt-dlp + ffmpeg + deno built in
-#   dist/mp3mkr-android  Android (runs in Termux; installs its helpers there)
-#
-#   dist/small/          small Linux/Windows copies (helpers download on first start)
+#   dist/mp3mkr.apk      Android app (arm64), Python + yt-dlp + ffmpeg built in
 #
 #   ./build.sh            build all (downloads the helper programs the first time)
 #   ./build.sh linux      build one: linux, windows or android

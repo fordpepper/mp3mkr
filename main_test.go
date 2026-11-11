@@ -158,7 +158,7 @@ func TestRenameToTitlesAndManifestOutsideFolder(t *testing.T) {
 	if len(man.Tracks) != 3 {
 		t.Fatalf("old manifest not read: %v", man.Tracks)
 	}
-	used := renameToTitles(dir, []Track{{ID: "2"}, {ID: "1"}, {ID: "3"}}, man, nil)
+	used := renameToTitles(dir, []Track{{ID: "2"}, {ID: "1"}, {ID: "3"}}, man, nil, "")
 	saveManifest(dir, man)
 	want := map[string]string{"2": "One.mp3", "1": "One (2).mp3", "3": "Two (2).mp3"} // "Two.mp3" is not ours
 	for id, f := range want {

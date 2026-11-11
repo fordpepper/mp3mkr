@@ -37,6 +37,8 @@
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 html,body{background:var(--bg);color:var(--text)}
+html{-webkit-tap-highlight-color:transparent}
+button,.card,.sw,.code{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 html{scrollbar-gutter:stable}
 body{font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:"ss01";-webkit-font-smoothing:antialiased}
 svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -49,14 +51,14 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-weight:550;font-size:13px;white-space:nowrap;transition:background .2s,opacity .2s,transform .15s var(--ease),box-shadow .3s}
-.btn:hover{background:var(--sunken)}
+@media (hover:hover){.btn:hover{background:var(--sunken)}}
 .btn:active,.icon:active{transform:scale(.95)}
 .btn:disabled{opacity:.4;pointer-events:none}
 .btn.solid{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-.btn.solid:hover{opacity:.87}
+@media (hover:hover){.btn.solid:hover{opacity:.87}}
 .btn.danger{color:var(--bad)}
 .icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease)}
-.icon:hover{background:var(--sunken);color:var(--text)}
+@media (hover:hover){.icon:hover{background:var(--sunken);color:var(--text)}}
 .ld{--ld-fg:var(--surface);width:15px;height:15px;border-radius:4.5px;background:currentColor;display:inline-flex;align-items:flex-end;justify-content:center;gap:1.6px;padding-bottom:3.5px;flex:none;vertical-align:-2px}
 .ld i{width:2px;height:8px;border-radius:1px;background:var(--ld-fg);transform-origin:bottom;animation:eq 1s ease-in-out infinite}
 .ld i:nth-child(2){animation-delay:-.35s}.ld i:nth-child(3){animation-delay:-.7s}
@@ -87,6 +89,8 @@ header .grow{flex:1}
 .hero .art .eq i{width:3px;height:13px;background:#121214;border-radius:2px;transform-origin:bottom;animation:eq 1s ease-in-out infinite}
 .hero .art .eq i:nth-child(2){animation-delay:-.3s}.hero .art .eq i:nth-child(3){animation-delay:-.6s}
 .hero.syncing .art .eq{opacity:1}
+.paused .eq i,.paused .eqbig i,body.paused .logo i,.paused .bar i::after{animation-play-state:paused!important}
+.hero.paused .bar i{opacity:.45}
 .hero .body{flex:1;min-width:0}
 .hero .kicker{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);display:flex;align-items:center;gap:8px}
 .hero h1{font-size:26px;line-height:1.15;font-weight:720;letter-spacing:-.025em;margin:6px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -118,7 +122,7 @@ body.solo .hero .art{width:180px;height:180px;border-radius:16px}
 body.solo .hero h1{font-size:30px}
 .hero .art.click{cursor:pointer}
 .hero.empty .art{display:none}
-.hero .art.click:hover{transform:translateY(-3px) scale(1.02)}
+@media (hover:hover){.hero .art.click:hover{transform:translateY(-3px) scale(1.02)}}
 
 /* grid */
 .section{display:flex;align-items:center;justify-content:space-between;margin:34px 2px 14px}
@@ -128,10 +132,10 @@ body.solo .hero h1{font-size:30px}
 .card.leave{animation:out .35s var(--ease) forwards}
 @keyframes out{to{opacity:0;transform:scale(.92)}}
 .card .cv{aspect-ratio:1;border-radius:14px;background:var(--sunken);position:relative;overflow:hidden;box-shadow:var(--shadow),inset 0 0 0 1px var(--ring);transition:transform .45s var(--ease),box-shadow .45s var(--ease)}
-.card:hover .cv,.card:focus-visible .cv{transform:translateY(-4px);box-shadow:var(--lift)}
+@media (hover:hover){.card:hover .cv,.card:focus-visible .cv{transform:translateY(-4px);box-shadow:var(--lift)}}
 .card .cv .img{position:absolute;inset:0;background:center/cover;opacity:0;transform:scale(1.04);transition:opacity .6s,transform .8s var(--ease)}
 .card .cv .img.loaded{opacity:1;transform:none}
-.card:hover .cv .img.loaded{transform:scale(1.05)}
+@media (hover:hover){.card:hover .cv .img.loaded{transform:scale(1.05)}}
 .card .cv .placeholder{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
 .card .cv .placeholder svg{width:34px;height:34px;stroke-width:1.3}
 .card .badge{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:99px;font-size:11.5px;font-weight:650;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);background:rgba(255,255,255,.85);color:#111;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:all .35s var(--spring)}
@@ -144,9 +148,9 @@ body.solo .hero h1{font-size:30px}
 .card .play{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.28);opacity:0;transition:opacity .3s}
 .card .play button{width:52px;height:52px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;transform:scale(.8);transition:transform .35s var(--spring);box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .card .play button svg{width:22px;height:22px;stroke-width:2.2}
-.card:hover .play{opacity:1}
-.card:hover .play button{transform:scale(1)}
-.card .play button:hover{transform:scale(1.08)}
+@media (hover:hover){.card:hover .play{opacity:1}}
+@media (hover:hover){.card:hover .play button{transform:scale(1)}}
+@media (hover:hover){.card .play button:hover{transform:scale(1.08)}}
 .card.syncing .play{opacity:1;background:rgba(0,0,0,.45)}
 .card.syncing .play button{display:none}
 .card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:17px;background:#fff;display:none;align-items:flex-end;justify-content:center;gap:5px;padding-bottom:15px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
@@ -168,25 +172,28 @@ body.solo .hero h1{font-size:30px}
 .card .m{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m.warn{color:var(--warn)} .card .m.bad{color:var(--bad)}
 .card.add-card .cv{background:transparent;border:1.5px dashed var(--line2);box-shadow:none;display:grid;place-items:center;color:var(--mute);transition:all .3s var(--ease)}
-.card.add-card:hover .cv{border-color:var(--text2);color:var(--text);transform:translateY(-4px)}
+@media (hover:hover){.card.add-card:hover .cv{border-color:var(--text2);color:var(--text);transform:translateY(-4px)}}
 .card.add-card .cv svg{width:30px;height:30px;stroke-width:1.5;transition:transform .4s var(--spring)}
-.card.add-card:hover .cv svg{transform:rotate(90deg)}
+@media (hover:hover){.card.add-card:hover .cv svg{transform:rotate(90deg)}}
 
 /* drawer */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.3);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .35s;z-index:10}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.36);opacity:0;pointer-events:none;transition:opacity .35s;z-index:40;will-change:opacity}
 .scrim.on{opacity:1;pointer-events:auto}
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:11;transform:translateX(105%);transition:transform .5s var(--ease),box-shadow .5s;display:flex;flex-direction:column;pointer-events:none}
-.drawer.on{transform:none;pointer-events:auto;box-shadow:-20px 0 60px rgba(0,0,0,.15)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:41;transform:translateX(105%);transition:transform .45s var(--ease),visibility 0s .45s;visibility:hidden;display:flex;flex-direction:column;will-change:transform;box-shadow:-20px 0 60px rgba(0,0,0,.15)}
+.drawer.on{transform:none;visibility:visible;transition:transform .45s var(--ease)}
+.drawer .grab{display:none}
+.drawer.drag{transition:none}
 .drawer .head{padding:20px;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line)}
 .drawer .head .art{width:84px;height:84px;border-radius:12px;background:var(--sunken) center/cover;flex:none;box-shadow:0 8px 22px rgba(0,0,0,.15)}
 .drawer .head h3{font-size:18px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
 .drawer .head p{color:var(--text2);font-size:12.5px;margin-top:3px;word-break:break-all}
+.drawer .song.still{animation:none!important}
 .drawer .acts{display:flex;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line)}
 .drawer .scroll{overflow:auto;flex:1;padding:6px 0 30px}
 .drawer h4{font-size:11.5px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;padding:16px 20px 6px}
 .drawer .song{display:flex;align-items:center;gap:12px;padding:7px 20px;font-size:13px;transition:background .15s}
 .drawer .stagger .song{animation:fadein .4s both;animation-delay:calc(var(--k,0) * 14ms)}
-.drawer .song:hover{background:var(--sunken)}
+@media (hover:hover){.drawer .song:hover{background:var(--sunken)}}
 .drawer .song .n{width:22px;color:var(--mute);font-variant-numeric:tabular-nums;text-align:right;font-size:12px;flex:none}
 .drawer .song .st{flex:1;min-width:0}
 .drawer .song .st b{display:block;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -201,7 +208,7 @@ body.solo .hero h1{font-size:30px}
 /* log */
 .log{margin-top:40px}
 .log-head{cursor:pointer;color:var(--mute);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.07em;display:inline-flex;align-items:center;gap:6px}
-.log-head:hover{color:var(--text2)}
+@media (hover:hover){.log-head:hover{color:var(--text2)}}
 .log-head svg{width:12px;height:12px;transition:transform .3s var(--ease)}
 .log.open .log-head svg{transform:rotate(90deg)}
 .collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--ease),margin .45s var(--ease),opacity .3s;opacity:0}
@@ -223,7 +230,7 @@ dialog.closing::backdrop{animation:fadeout .18s forwards}
 @keyframes dlgOut{to{opacity:0;transform:scale(.97)}}
 @keyframes fadeout{to{opacity:0}}
 @keyframes dlgIn{from{opacity:0;transform:translateY(10px) scale(.96)}}
-dialog::backdrop{background:rgba(0,0,0,.35);backdrop-filter:blur(3px)}
+dialog::backdrop{background:rgba(0,0,0,.38)}
 dialog h3{font-size:17px;font-weight:700;letter-spacing:-.02em;margin-bottom:6px}
 dialog p{color:var(--text2);font-size:13px;margin-bottom:18px}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
@@ -242,7 +249,7 @@ dialog .row .grow{margin-right:auto}
 .pathbar input{flex:1;min-width:0;height:34px;border:1px solid var(--line2);border-radius:10px;padding:0 10px;background:var(--sunken);color:var(--text);font:inherit;font-size:13px;outline:0}
 .dirs{height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .dirs div{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;font-size:13px;color:var(--text2);animation:fadein .25s both;animation-delay:calc(var(--k,0) * 12ms)}
-.dirs div:hover{background:var(--sunken);color:var(--text)}
+@media (hover:hover){.dirs div:hover{background:var(--sunken);color:var(--text)}}
 .dirs div+div{border-top:1px solid var(--line)}
 .dropzone{position:fixed;inset:12px;border:2px dashed var(--text2);border-radius:24px;background:color-mix(in srgb,var(--bg) 80%,transparent);display:grid;place-items:center;font-size:18px;font-weight:650;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
 .dropzone.on{opacity:1}
@@ -252,7 +259,7 @@ dialog .row .grow{margin-right:auto}
 .bye-page p{color:var(--text2);margin-top:6px}
 .big-logo{width:64px;height:64px;border-radius:18px;gap:6px;padding-bottom:17px}
 .big-logo i{width:7px;height:28px;border-radius:3.5px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px) scale(.96);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:13px;transition:transform .45s var(--spring),opacity .25s;z-index:30}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,30px) scale(.96);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:13px;transition:transform .45s var(--spring),opacity .25s;z-index:60}
 .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
 
 @media (max-width:620px){
@@ -262,7 +269,26 @@ dialog .row .grow{margin-right:auto}
   .hero .big{display:none}
   .hero h1{font-size:22px;white-space:normal}
   .grid{grid-template-columns:repeat(2,1fr);gap:18px 14px}
+  /* the song list is a sheet that slides up from the bottom */
+  .drawer{top:auto;left:0;width:100%;height:88vh;height:88dvh;border-left:0;border-top:1px solid var(--line);border-radius:22px 22px 0 0;transform:translateY(102%);box-shadow:0 -10px 40px rgba(0,0,0,.18)}
+  .drawer .grab{display:block;width:100%;height:22px;flex:none;position:relative;touch-action:none}
+  .drawer .grab::after{content:"";position:absolute;left:50%;top:9px;width:38px;height:5px;margin-left:-19px;border-radius:9px;background:var(--line2)}
+  .drawer .head{padding:2px 18px 16px;gap:14px;touch-action:none}
+  .drawer .head .art{width:60px;height:60px;border-radius:10px}
+  .drawer .head h3{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .drawer .head p{word-break:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+  .drawer .acts{padding:12px 18px}
+  .drawer .scroll{padding-bottom:calc(24px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+  .drawer .song{padding:8px 18px}
+  .drawer h4{padding:16px 18px 6px}
+  dialog{padding:20px 18px}
+  html{scrollbar-gutter:auto}
 }
+@media (hover:none){
+  .card:active .cv{transform:scale(.97);transition-duration:.15s}
+  .card:not(.syncing) .play{display:none}
+}
+body.locked{overflow:hidden}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -271,7 +297,7 @@ dialog .row .grow{margin-right:auto}
 .menu{position:absolute;right:0;top:42px;z-index:15;min-width:236px;padding:6px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--lift);opacity:0;transform:translateY(-6px) scale(.97);transform-origin:top right;pointer-events:none;transition:opacity .18s,transform .3s var(--ease)}
 .menu.on{opacity:1;transform:none;pointer-events:auto}
 .menu .mi{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:550;text-align:left;transition:background .15s}
-.menu .mi:hover{background:var(--sunken)}
+@media (hover:hover){.menu .mi:hover{background:var(--sunken)}}
 .menu .mi svg{color:var(--text2)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .menu .lbl{font-size:11px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;padding:6px 10px 6px}
@@ -304,13 +330,27 @@ dialog .row .grow{margin-right:auto}
 .num:focus,.sel:focus{border-color:var(--text2)}
 .step{display:flex;align-items:center;border:1px solid var(--line2);border-radius:9px;background:var(--sunken);height:30px}
 .step button{width:30px;height:100%;display:grid;place-items:center;color:var(--text2);border-radius:8px}
-.step button:hover{color:var(--text)}
+@media (hover:hover){.step button:hover{color:var(--text)}}
 .step b{min-width:22px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
 .sw{position:relative;width:40px;height:24px;flex:none;border-radius:99px;background:var(--line2);transition:background .25s;cursor:pointer}
 .sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .3s var(--spring),background .25s}
 .sw.on{background:var(--text)}
 .sw.on::after{transform:translateX(16px);background:var(--surface)}
 .example{color:var(--mute);font-size:12px;font-family:"Geist Mono",ui-monospace,monospace}
+.set.col{flex-direction:column;align-items:stretch;gap:10px}
+.tpl{display:flex;align-items:center;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sunken);transition:border-color .2s,box-shadow .2s}
+.tpl:focus-within{border-color:var(--text2);box-shadow:0 0 0 4px var(--ring)}
+.tpl input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:14px "Geist Mono",ui-monospace,monospace;height:100%}
+.tpl.bad{border-color:var(--bad)}
+.preview{font-size:12.5px;color:var(--text2);min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.preview b{font-weight:600;color:var(--text)}
+.preview.bad{color:var(--bad)}
+.codes{display:flex;flex-wrap:wrap;gap:6px}
+.code{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 4px;border-radius:8px;background:var(--sunken);font-size:12px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease)}
+.code b{font:600 11.5px "Geist Mono",ui-monospace,monospace;min-width:22px;height:20px;padding:0 4px;display:grid;place-items:center;border-radius:5px;background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--line2)}
+.code:active{transform:scale(.95)}
+@media (hover:hover){.code:hover{color:var(--text)}}
+.hint{font-size:12px;color:var(--mute)}
 @media (max-width:520px){ .set.wrap{flex-wrap:wrap} .set.wrap .ctl{width:100%} .set.wrap .seg{flex:1} .set.wrap .seg button{flex:1} }
 html.still *,html.still *::before,html.still *::after{animation:none!important;transition:none!important}
 </style>
@@ -330,6 +370,8 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
 </svg>
 
@@ -378,6 +420,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer">
+  <div class="grab" id="dGrab"></div>
   <div class="head"><div class="art" id="dArt"></div><div style="flex:1;min-width:0"><h3 id="dTitle"></h3><p id="dPath"></p></div><button class="icon" id="dClose"><svg><use href="#i-x"/></svg></button></div>
   <div class="acts"><button class="btn solid" id="dSync"><svg><use href="#i-sync"/></svg>Sync</button><button class="btn" id="dOpen"><svg><use href="#i-folder"/></svg>Open folder</button><span style="flex:1"></span><button class="btn danger" id="dRemove"><svg><use href="#i-trash"/></svg>Remove</button></div>
   <div class="scroll" id="dList"></div>
@@ -420,12 +463,17 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
       <div class="set"><div class="tx"><b>Downloads at once</b></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
     </div>
     <div class="pane">
-      <div class="set wrap"><div class="tx"><b>File names</b><span class="example" id="nameEx"></span></div><div class="ctl"><div class="seg" data-k="naming" data-v=",artist,number" data-l="Title,Artist - Title,01 Title"></div></div></div>
+      <div class="set col"><div class="tx"><b>File names</b><span>Type a pattern. Tap a code to add it.</span></div>
+        <label class="tpl" id="tplBox"><input id="tpl" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="t"></label>
+        <div class="preview" id="nameEx"></div>
+        <div class="codes" id="codes"></div>
+        <div class="hint">Other text stays as typed. Put it in 'quotes' if it looks like a code.</div>
+      </div>
       <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
     </div>
     <div class="pane">
-      <div class="set"><div class="tx"><b>Keep running</b><span>Check while the window is closed</span></div><button class="sw" data-k="background" role="switch"></button></div>
-      <div class="set"><div class="tx"><b id="loginLbl">Start at login</b><span>Quietly, in the background</span></div><button class="sw" data-k="startAtLogin" role="switch"></button></div>
+      <div class="set"><div class="tx"><b>Check while closed</b><span id="bgTx">Keeps running only when checks are on</span></div><button class="sw" data-k="background" role="switch"></button></div>
+      <div class="set" id="loginRow"><div class="tx"><b id="loginLbl">Start at login</b><span>Quietly, in the background</span></div><button class="sw" data-k="startAtLogin" role="switch"></button></div>
       <div class="set"><div class="tx"><b>Notifications</b><span>When playlists change or finish</span></div><button class="sw" data-k="quiet" data-inv role="switch"></button></div>
     </div>
   </div>
@@ -495,7 +543,14 @@ function closeDlg(d){
   d.classList.add('closing');
   setTimeout(() => { d.classList.remove('closing'); d.close(); }, 180);
 }
-document.querySelectorAll('dialog').forEach(d => d.addEventListener('cancel', e => { e.preventDefault(); closeDlg(d); }));
+document.querySelectorAll('dialog').forEach(d => {
+  d.addEventListener('cancel', e => { e.preventDefault(); closeDlg(d); });
+  // a tap outside the window closes it (only when the press also started outside)
+  const outside = e => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  let downOut = false;
+  d.addEventListener('pointerdown', e => { downOut = e.target === d && outside(e); });
+  d.addEventListener('click', e => { if(downOut && e.target === d && outside(e)) closeDlg(d); downOut = false; });
+});
 // two backdrop layers so a new cover fades in over the old one
 let bgFront = null;
 function heroBackdrop(url){
@@ -531,10 +586,11 @@ function makeCard(p, i){
 function updateCard(el, p){
   const out = !p.state && !p.error && changes(p) > 0;
   el.classList.toggle('syncing', p.state === 'syncing');
+  el.classList.toggle('paused', p.state === 'syncing' && !!S.paused);
   loadBg(el.querySelector('.img'), p.cover);
   set(el.querySelector('.t'), esc(p.name));
   const m = el.querySelector('.m'); let mc = '', mt;
-  if(p.state === 'syncing') mt = p.todo ? `${p.phase === 'Downloading' ? 'Downloading' : p.phase} ${p.done}/${p.todo}` : (p.phase || 'Starting');
+  if(p.state === 'syncing') mt = (S.paused ? 'Paused' : '') + (p.todo ? `${S.paused ? '' : p.phase} ${p.done}/${p.todo}` : (S.paused ? '' : p.phase || 'Starting'));
   else if(p.state === 'checking') mt = 'Checking…';
   else if(p.error){ mc = 'bad'; mt = p.error; }
   else if(out){ mc = 'warn'; mt = [p.added ? p.added + ' new' : '', p.removed ? p.removed + ' removed' : ''].filter(Boolean).join(' · '); }
@@ -563,6 +619,7 @@ function renderHero(ps){
   const solo = ps.length === 1 ? ps[0] : null;
   const songsBtn = `<button class="btn" data-hero="songs">${icon('note')}Songs</button>`;
   hero.classList.toggle('syncing', syncing.length > 0);
+  hero.classList.toggle('paused', syncing.length > 0 && !!S.paused);
   heroBackdrop(focus && focus.cover);
   const art = $('#heroArt');
   if(art._src !== (focus && focus.cover)){ const first = art._src === undefined; art._src = focus && focus.cover; art.style.backgroundImage = art._src ? `url("${art._src}")` : ''; if(!first) fadeIn(art, 450); }
@@ -571,11 +628,12 @@ function renderHero(ps){
   let kicker, title, sub = '', now = '', cta = '', big = '', pct = 0;
   if(syncing.length){
     const p = syncing[0];
-    kicker = LD + (p.phase === 'Downloading' ? 'Now syncing' : esc(p.phase || 'Syncing'));
+    kicker = S.paused ? '<i class="dot"></i>Paused' : LD + (p.phase === 'Downloading' ? 'Now syncing' : esc(p.phase || 'Syncing'));
+    cta = S.paused ? `<button class="btn solid" data-hero="resume">${icon('play')}Resume</button>` : `<button class="btn" data-hero="pause">${icon('pause')}Pause</button>`;
     title = esc(p.name);
     const cell = (v, l) => `<span><b>${esc(v)}</b><small>${l}</small></span>`;
     sub = '<div class="stats">' + cell(p.speed > 0 ? fmtSpeed(p.speed) : '–', 'speed') + cell(p.eta > 0 ? fmtDur(p.eta) : '–', 'time left') + cell(p.eta > 0 ? clock(p.finishAt) : '–', 'done at') + '</div>';
-    now = p.progress || ' ';
+    now = S.paused ? 'Downloads are paused' : p.progress || ' ';
     pct = p.todo ? Math.max(2, 100 * p.done / p.todo) : 2;
     const w = String(p.todo || 0).length;
     big = p.todo ? `<span style="display:inline-block;min-width:${w}ch">${p.done}</span><span style="color:var(--mute)">/${p.todo}</span><small>songs</small>` : '';
@@ -607,7 +665,7 @@ function renderHero(ps){
     sub = 'From Apple Music, Spotify or YouTube Music, with tags and covers.';
     cta = `<button class="btn solid" data-hero="add">${icon('plus')}Add your first playlist</button>`;
   }
-  const mode = (syncing.length ? 'sync' : n ? 'out' : solo ? 'solo' : ps.some(p => p.error) ? 'err' : ps.length ? 'ok' : 'new') + ':' + (focus ? focus.id : '') + ':' + (solo ? (solo.state || '') + (solo.error ? 'e' : '') + changes(solo) : '');
+  const mode = (syncing.length ? (S.paused ? 'paused' : 'sync') : n ? 'out' : solo ? 'solo' : ps.some(p => p.error) ? 'err' : ps.length ? 'ok' : 'new') + ':' + (focus ? focus.id : '') + ':' + (solo ? (solo.state || '') + (solo.error ? 'e' : '') + changes(solo) : '');
   if(hero._mode !== undefined && hero._mode !== mode){ fadeIn(hero.querySelector('.body')); fadeIn($('#heroBig')); }
   const was = hero._sync; hero._sync = syncing.length ? syncing[0].id : '';
   if(was && !hero._sync && !calm()){ const p = ps.find(x => x.id === was); if(p && !p.error){ art.classList.remove('celebrate'); void art.offsetWidth; art.classList.add('celebrate'); setTimeout(() => art.classList.remove('celebrate'), 2000); } }
@@ -651,8 +709,9 @@ function render(){
   tb.className = 'tools' + (t.error ? ' show bad' : t.status ? ' show' : '');
   set(tb, t.error ? esc('Setup problem: ' + t.error) : t.status ? `${LD}${esc(t.status)}` : '');
   document.body.classList.toggle('busy', syncing.length > 0);
+  document.body.classList.toggle('paused', syncing.length > 0 && !!S.paused);
   const sy = syncing.find(p => p.todo);
-  document.title = (sy ? `${Math.round(100 * sy.done / sy.todo)}% · ` : '') + (n ? `(${n}) ` : '') + 'mp3mkr';
+  document.title = (S.paused && sy ? 'Paused · ' : '') + (sy ? `${Math.round(100 * sy.done / sy.todo)}% · ` : '') + (n ? `(${n}) ` : '') + 'mp3mkr';
   setFavicon(n > 0);
   for(const p of ps.filter(p => !p.state && !p.error && changes(p) > 0)){
     const key = p.id + ':' + p.added + ':' + p.removed;
@@ -683,17 +742,38 @@ let drawerId = null, drawerSig = '';
 let drawerFresh = false;
 function openDrawer(id){
   drawerId = id; drawerSig = ''; drawerFresh = true;
-  $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
+  const d = $('#drawer'); d.style.transform = ''; d.classList.add('on'); $('#scrim').classList.add('on'); $('#scrim').style.opacity = '';
+  document.body.classList.add('locked');
   renderDrawerHead(); loadTracks();
 }
-function closeDrawer(){ drawerId = null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); }
+function closeDrawer(){
+  drawerId = null; const d = $('#drawer');
+  d.classList.remove('on', 'drag'); d.style.transform = ''; $('#scrim').classList.remove('on'); $('#scrim').style.opacity = '';
+  document.body.classList.remove('locked');
+}
+// on phones the song list is a sheet: drag it down to close
+(function(){
+  const d = $('#drawer'), scrim = $('#scrim'); let y0 = null, dy = 0, t0 = 0;
+  const start = e => { if(!matchMedia('(max-width:620px)').matches || e.target.closest('button')) return; y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); d.classList.add('drag'); };
+  const move = e => { if(y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); d.style.transform = `translateY(${dy}px)`; scrim.style.opacity = String(Math.max(0, 1 - dy / d.offsetHeight)); e.preventDefault(); };
+  const end = () => { if(y0 === null) return; y0 = null; d.classList.remove('drag');
+    const fast = dy > 40 && dy / (Date.now() - t0) > .6;
+    if(dy > d.offsetHeight * .28 || fast) closeDrawer(); else { d.style.transform = ''; scrim.style.opacity = ''; } };
+  for(const el of [$('#dGrab'), d.querySelector('.head')]){
+    el.addEventListener('touchstart', start, {passive: true}); el.addEventListener('touchmove', move, {passive: false});
+    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  }
+})();
 function renderDrawerHead(){
   const p = (S.playlists || []).find(x => x.id === drawerId);
   if(!p){ closeDrawer(); return; }
   $('#dArt').style.backgroundImage = p.cover ? `url("${p.cover}")` : '';
   set($('#dTitle'), esc(p.name));
-  set($('#dPath'), esc(p.root + (p.dir ? (S.os === 'windows' ? '\\' : '/') + p.dir : '')));
-  $('#dSync').disabled = !!p.state;
+  set($('#dPath'), '\u200e' + esc(p.root + (p.dir ? (S.os === 'windows' ? '\\' : '/') + p.dir : '')) + '\u200e');
+  const syn = p.state === 'syncing';
+  $('#dSync').disabled = p.state === 'checking';
+  set($('#dSync'), syn ? (S.paused ? icon('play') + 'Resume' : icon('pause') + 'Pause') : icon('sync') + 'Sync');
+  $('#dSync').classList.toggle('solid', !syn || !!S.paused);
   const sig = [p.state, p.synced, p.added, p.removed, (p.failed||[]).length].join('|');
   if(sig !== drawerSig && drawerSig !== ''){ drawerSig = sig; if(!p.state) loadTracks(); }
   drawerSig = sig;
@@ -712,7 +792,7 @@ async function loadTracks(){
       const [a, ...rest] = String(sub ? x.split(': ')[0] : x).split(' - ');
       const t = rest.join(' - ') || a, ar = rest.length ? a : '';
       const why = sub ? x.split(': ').slice(1).join(': ') : ar;
-      h += `<div class="song ${cls}" style="--k:${Math.min(k++, 40)}"><span class="n">${mark || i + 1}</span><div class="st"><b>${esc(t)}</b><span>${esc(why)}</span></div></div>`;
+      h += `<div class="song ${cls}${k >= 24 ? ' still' : ''}" style="--k:${k++}"><span class="n">${mark || i + 1}</span><div class="st"><b>${esc(t)}</b><span>${esc(why)}</span></div></div>`;
     });
   };
   sec('Waiting to be added', r.pending, 'add', '+');
@@ -721,7 +801,7 @@ async function loadTracks(){
   if(r.tracks && r.tracks.length){
     h += `<h4>On disk · ${r.tracks.length}</h4>`;
     r.tracks.forEach((x, i) => {
-      h += `<div class="song" style="--k:${Math.min(k++, 40)}"><span class="n">${i + 1}</span><div class="st"><b>${esc(x.title)}</b><span>${esc(x.artist)}</span></div><span class="d">${mmss(x.dur)}</span></div>`;
+      h += `<div class="song${k >= 24 ? ' still' : ''}" style="--k:${k++}"><span class="n">${i + 1}</span><div class="st"><b>${esc(x.title)}</b><span>${esc(x.artist)}</span></div><span class="d">${mmss(x.dur)}</span></div>`;
     });
   } else h += `<div class="empty-note">Nothing downloaded yet. Press Sync to start.</div>`;
   const L = $('#dList'), top = drawerFresh ? 0 : L.scrollTop;
@@ -731,7 +811,12 @@ async function loadTracks(){
 $('#dClose').onclick = closeDrawer;
 $('#scrim').onclick = closeDrawer;
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && drawerId) closeDrawer(); });
-$('#dSync').onclick = () => api('sync', {id: drawerId}).catch(e => toast(e.message));
+$('#dSync').onclick = () => {
+  const p = (S.playlists || []).find(x => x.id === drawerId);
+  if(p && p.state === 'syncing') setPause(!S.paused);
+  else api('sync', {id: drawerId}).catch(e => toast(e.message));
+};
+function setPause(on){ S.paused = on; render(); api('pause', {pause: on}).catch(e => toast(e.message)); }
 $('#dOpen').onclick = () => api('open', {id: drawerId}).catch(e => toast(e.message));
 let rmId = null;
 $('#dRemove').onclick = () => { const p = S.playlists.find(x => x.id === drawerId); rmId = drawerId; $('#rmTitle').textContent = `Remove "${p.name}"?`; $('#rm').showModal(); };
@@ -752,6 +837,7 @@ $('#heroCta').addEventListener('click', e => {
   const id = (S.playlists || [])[0] && S.playlists.length === 1 ? S.playlists[0].id : undefined;
   if(b.dataset.hero === 'add') openAdd();
   else if(b.dataset.hero === 'songs') openDrawer(id);
+  else if(b.dataset.hero === 'pause' || b.dataset.hero === 'resume') setPause(b.dataset.hero === 'pause');
   else if(b.dataset.hero === 'folder') api('open', {id}).catch(err => toast(err.message));
   else api('sync', id ? {id} : {}).catch(err => toast(err.message));
 });
@@ -835,14 +921,52 @@ function showPane(i){
   segPill($('#setTabs'), i); showPane.i = i;
 }
 $('#setTabs').onclick = e => { const b = e.target.closest('button'); if(b) showPane(+b.dataset.p); };
-const EX = {'': 'Bad Guy.mp3', artist: 'Billie Eilish - Bad Guy.mp3', number: '07 Bad Guy.mp3'};
+// file name patterns: same rules as names.go
+const SAMPLE = {t: 'Song Name', ar: 'Artist', fa: 'Artist', a: 'Album Name', aa: 'Artist', n: '07', tn: '03', d: '1', y: '2024', g: 'Pop', p: 'Playlist'};
+const legacyTpl = v => ({'': 't', artist: 'ar - t', number: 'n t'})[(v || '').trim()] ?? v;
+function expandTpl(tpl){
+  let out = '', found = false; const rs = [...legacyTpl(tpl)];
+  for(let i = 0; i < rs.length;){
+    if(rs[i] === "'"){ let j = i + 1; while(j < rs.length && rs[j] !== "'") j++; out += j === i + 1 && j < rs.length ? "'" : rs.slice(i + 1, j).join(''); i = j + 1; }
+    else if(/\p{L}/u.test(rs[i])){ let j = i; while(j < rs.length && /[\p{L}\p{N}]/u.test(rs[j])) j++; const w = rs.slice(i, j).join(''); if(w in SAMPLE){ out += SAMPLE[w]; found = true; } else out += w; i = j; }
+    else out += rs[i++];
+  }
+  for(let k = 0; k < 3; k++) out = out.replace(/\(\s*\)|\[\s*\]|\{\s*\}/g, '').replace(/\s*[-–—]\s*(?:[-–—]\s*)+/g, ' - ').trim().replace(/\s+/g, ' ').replace(/^[\s\-–—_.,·|]+|[\s\-–—_,·|]+$/g, '');
+  out = out.replace(/[<>"?*]/g, '').replace(/[:/\\|]/g, '-');
+  return found ? out : null;
+}
+function showTpl(){
+  const v = $('#tpl').value, ex = expandTpl(v.trim() || 't');
+  $('#tplBox').classList.toggle('bad', !ex); $('#nameEx').classList.toggle('bad', !ex);
+  if(ex) set($('#nameEx'), `<b>${esc(ex)}</b>.mp3`); else set($('#nameEx'), 'Use at least one code, like t for the title');
+  return ex;
+}
+let tplTimer;
+function saveTpl(now){
+  clearTimeout(tplTimer);
+  const go = () => { const v = $('#tpl').value.trim(); if(!showTpl() || v === legacyTpl(S.settings.naming || '')) return; saveSet({naming: v}); };
+  if(now) go(); else tplTimer = setTimeout(go, 1200);
+}
+$('#tpl').addEventListener('input', () => { showTpl(); saveTpl(false); });
+$('#tpl').addEventListener('change', () => saveTpl(true));
+$('#tpl').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('#tpl').blur(); saveTpl(true); } });
+$('#codes').addEventListener('click', e => {
+  const b = e.target.closest('.code'); if(!b) return;
+  const inp = $('#tpl'), c = b.dataset.c, v = inp.value;
+  const at = document.activeElement === inp ? inp.selectionStart : v.length, end = document.activeElement === inp ? inp.selectionEnd : v.length;
+  const before = v.slice(0, at), after = v.slice(end);
+  const ins = (before && !/\s$/.test(before) ? ' ' : '') + c + (after && !/^\s/.test(after) ? ' ' : '');
+  inp.value = before + ins + after; const pos = (before + ins).length;
+  if(matchMedia('(hover:hover)').matches){ inp.focus(); inp.setSelectionRange(pos, pos); }
+  showTpl(); saveTpl(false);
+});
 function syncSettings(){
   const st = S.settings; if(!st) return;
   // the server knows the theme too (e.g. a new browser): follow it if this one has none saved
   let saved = null; try{ saved = localStorage.getItem('mp3mkr-theme'); }catch(e){}
   if(saved === null && (st.theme || '') !== (window.themeChoice || '')){ applyTheme(st.theme || ''); markTheme(); setFavicon(favState, true); }
   $('#byeText').textContent = st.background ? 'Checks stop until you open mp3mkr again.' : 'A running sync finishes first.';
-  if(S.os === 'android'){ $('#loginLbl').textContent = 'Start with the phone'; }
+  if(S.os === 'android'){ $('#loginRow').hidden = true; $('#bgTx').textContent = 'Wakes up only to check, then stops'; }
   if(!setOpen) return;
   const busy = document.activeElement && $('#setDlg').contains(document.activeElement) && document.activeElement.matches('input,select');
   document.querySelectorAll('#setDlg .sw[data-k]').forEach(b => {
@@ -856,7 +980,8 @@ function syncSettings(){
   });
   $('#everyRow').classList.toggle('off', !(st.everyMin > 0));
   $('#dailyRow').classList.toggle('off', !st.dailyAt);
-  $('#nameEx').textContent = EX[st.naming || ''];
+  if(S.codes && !$('#codes').childElementCount) $('#codes').innerHTML = S.codes.map(c => `<button class="code" type="button" data-c="${esc(c.code)}"><b>${esc(c.code)}</b>${esc(c.desc)}</button>`).join('');
+  if(document.activeElement !== $('#tpl') && !tplTimer_pending()){ $('#tpl').value = legacyTpl(st.naming || ''); showTpl(); }
   $('#wNum').textContent = st.workers || 4;
   if(busy) return;
   if(st.everyMin > 0) lastEvery = st.everyMin;
@@ -864,6 +989,7 @@ function syncSettings(){
   const [hh, mm] = (st.dailyAt || $('#dailyH').value + ':' + $('#dailyM').value).split(':');
   $('#dailyH').value = hh; $('#dailyM').value = String(Math.round(+mm / 5) * 5 % 60).padStart(2, '0');
 }
+function tplTimer_pending(){ return !!tplTimer && $('#tpl').value.trim() !== legacyTpl(S.settings.naming || ''); }
 function saveSet(patch){
   Object.assign(S.settings, patch); syncSettings();
   api('settings', patch).catch(err => toast(err.message));
@@ -938,12 +1064,18 @@ $('#dlgPath').addEventListener('keydown', e => { if(e.key === 'Enter') browse($(
 $('#dlgCancel').onclick = () => closeDlg($('#dlg'));
 $('#dlgOk').onclick = () => { $('#root').value = $('#dlgPath').value; closeDlg($('#dlg')); };
 
+let es = null, hiddenByApp = false;
+// Android: the app tells the page when it goes out of sight, so mp3mkr can stop when nothing needs it
+window.appHidden = () => { hiddenByApp = true; if(es){ es.close(); es = null; } };
+window.appShown = () => { if(!hiddenByApp) return; hiddenByApp = false; if(!es) connect(); api('check', {}).catch(() => {}); };
 function connect(){
-  const es = new EventSource('/api/events');
+  if(hiddenByApp) return;
+  es = new EventSource('/api/events');
   es.addEventListener('state', e => { S = JSON.parse(e.data); render(); });
   es.addEventListener('log', e => logLine(JSON.parse(e.data)));
   es.addEventListener('toast', e => toast(JSON.parse(e.data)));
-  es.onerror = () => { es.close(); if(stopped) return; set($('#heroKicker'), '<i class="dot bad"></i>Not running'); setTimeout(connect, 3000); };
+  const me = es;
+  es.onerror = () => { me.close(); if(es === me) es = null; if(stopped || hiddenByApp) return; set($('#heroKicker'), '<i class="dot bad"></i>Not running'); setTimeout(connect, 3000); };
 }
 connect();
 const openParam = new URLSearchParams(location.search).get('open');

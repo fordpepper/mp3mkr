@@ -16,7 +16,6 @@ import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -47,9 +46,16 @@ public class SyncService extends Service {
 
     @Override public IBinder onBind(Intent i) { return null; }
 
-    static void start(Context c) {
-        Intent i = new Intent(c, SyncService.class);
-        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    static void start(Context c) { start(c, false); }
+
+    /** wake: started by the alarm (or at boot) to run a due check, then stop. */
+    static void start(Context c, boolean wake) {
+        Intent i = new Intent(c, SyncService.class).putExtra("wake", wake);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+        } catch (Exception e) {
+            // Android may refuse a start from the background; the next alarm tries again
+        }
     }
 
     static boolean running() { return proc != null && proc.isAlive(); }
@@ -62,21 +68,21 @@ public class SyncService extends Service {
         nm.createNotificationChannel(run);
         nm.createNotificationChannel(new NotificationChannel(CH_NEWS, "Playlist changes", NotificationManager.IMPORTANCE_DEFAULT));
         watchNetwork();
-        scheduleWakeups();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        boolean wake = intent != null && intent.getBooleanExtra("wake", false) && !running();
         Notification n = new Notification.Builder(this, CH_RUN)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("mp3mkr is running")
-                .setContentText("Tap to open")
+                .setContentTitle(wake ? "Checking your playlists" : "mp3mkr is open")
+                .setContentText(wake ? "Stops by itself when done" : "Stops by itself when not needed")
                 .setContentIntent(openApp(this))
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, n);
-        if (!running()) launch();
-        return START_STICKY;
+        if (!running()) launch(wake);
+        return START_NOT_STICKY;
     }
 
     static PendingIntent openApp(Context c) {
@@ -84,7 +90,7 @@ public class SyncService extends Service {
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void launch() {
+    private void launch(boolean wake) {
         File lib = new File(getApplicationInfo().nativeLibraryDir);
         File tools = new File(getNoBackupFilesDir(), "tools");
         tools.mkdirs();
@@ -97,6 +103,7 @@ public class SyncService extends Service {
         env.put("HOME", getFilesDir().getAbsolutePath());
         env.put("TMPDIR", getCacheDir().getAbsolutePath());
         env.put("TZ", java.util.TimeZone.getDefault().getID());
+        if (wake) env.put("MP3MKR_WAKE", "1");
         pb.redirectErrorStream(false);
         pb.redirectError(new File(getFilesDir(), "mp3mkr-stderr.log"));
         try {
@@ -136,6 +143,9 @@ public class SyncService extends Service {
                 break;
             case "HOLD":
                 hold(a.length >= 3 && a[2].equals("1"));
+                break;
+            case "NEXT":
+                try { setAlarm(this, a.length >= 3 ? Long.parseLong(a[2]) : 0); } catch (NumberFormatException ignored) { }
                 break;
         }
     }
@@ -193,12 +203,28 @@ public class SyncService extends Service {
         } catch (Exception ignored) { }
     }
 
-    /** Wakes the phone every ~15 minutes so scheduled checks run during deep sleep. */
-    private void scheduleWakeups() {
-        AlarmManager am = getSystemService(AlarmManager.class);
-        PendingIntent pi = PendingIntent.getBroadcast(this, 1, new Intent(this, WakeReceiver.class), PendingIntent.FLAG_IMMUTABLE);
-        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + AlarmManager.INTERVAL_FIFTEEN_MINUTES,
-                AlarmManager.INTERVAL_FIFTEEN_MINUTES, pi);
+    /**
+     * Wakes mp3mkr for its next check (ms since 1970; 0 = none). In between,
+     * nothing runs. Exact alarms may start the service from the background.
+     */
+    static void setAlarm(Context c, long at) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, WakeReceiver.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        am.cancel(pi);
+        if (at <= 0) return;
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        }
+    }
+
+    /** "Keep checking" is on and a schedule is set (the defaults: yes, every 10 minutes). */
+    static boolean wantsChecks(Context c) {
+        JSONObject s = settings(c);
+        if (s == null) return true;
+        return s.optBoolean("background", true) && (s.optInt("everyMin", 0) > 0 || !s.optString("dailyAt", "").isEmpty());
     }
 
     /** Swiped away from recent apps: quit unless "Keep running" is on. */
@@ -223,19 +249,21 @@ public class SyncService extends Service {
 
     /** Reads one switch from the program's settings file. */
     static boolean setting(Context c, String key, boolean def) {
+        JSONObject s = settings(c);
+        return s == null ? def : s.optBoolean(key, def);
+    }
+
+    static JSONObject settings(Context c) {
         try {
             File f = new File(c.getFilesDir(), ".config/mp3mkr/config.json");
-            JSONObject s = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optJSONObject("settings");
-            return s == null ? def : s.optBoolean(key, def);
+            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optJSONObject("settings");
         } catch (Exception e) {
-            return def;
+            return null;
         }
     }
 
     @Override public void onDestroy() {
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
-        AlarmManager am = getSystemService(AlarmManager.class);
-        am.cancel(PendingIntent.getBroadcast(this, 1, new Intent(this, WakeReceiver.class), PendingIntent.FLAG_IMMUTABLE));
         hold(false);
         super.onDestroy();
     }

@@ -9,3 +9,4 @@ assets/android/
 *.keystore
 *.jks
 *.log
+/mp3mkr

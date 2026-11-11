@@ -14,7 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,7 +37,7 @@ type Settings struct {
 	Workers int    `json:"workers"` // songs downloaded at once, 0 (= 4)
 
 	// files
-	Naming      string `json:"naming"`      // "" (Title), "artist" (Artist - Title), "number" (01 Title)
+	Naming      string `json:"naming"`      // file name pattern, e.g. "ar - t" (see names.go); "" = "t"
 	KeepRemoved bool   `json:"keepRemoved"` // leave songs on disk when they leave the playlist
 
 	// app
@@ -48,9 +51,11 @@ func defaultSettings() *Settings {
 }
 
 var (
-	reHHMM   = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
-	lastAuto time.Time // last automatic check (any reason)
-	lastWifi = true    // last Wi-Fi answer, to log a change only once
+	reHHMM    = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+	lastWifi  = true // last Wi-Fi answer, to log a change only once
+	wifiRetry time.Time
+	woken     = os.Getenv("MP3MKR_WAKE") != "" // started by the phone's alarm to run a check
+	firstTick = make(chan struct{})            // closed after the scheduler's first decision
 )
 
 // settings must be called with mu held.
@@ -111,10 +116,9 @@ func apiSettings(b map[string]any) (any, error) {
 	if s.Workers < 0 || s.Workers > 8 {
 		return nil, errors.New("pick 1 to 8 downloads at once")
 	}
-	switch s.Naming {
-	case "", "artist", "number":
-	default:
-		return nil, errors.New("unknown file name style")
+	s.Naming = strings.TrimSpace(s.Naming)
+	if err := checkTemplate(s.Naming); err != nil {
+		return nil, err
 	}
 	if s.StartAtLogin != old.StartAtLogin {
 		if err := setAutostart(s.StartAtLogin); err != nil {
@@ -142,22 +146,40 @@ func apiSettings(b map[string]any) (any, error) {
 
 // ---------------------------------------------------------------- scheduler
 
+func hasSchedule(s Settings) bool { return s.EveryMin > 0 || s.DailyAt != "" }
+
 // scheduler runs the automatic checks, also while no window is open.
 func scheduler() {
-	lastAuto = time.Now() // the page checks on open; count that as the first
+	mu.Lock()
+	if !woken || cfg.LastAuto.IsZero() {
+		cfg.LastAuto = time.Now() // the page checks on open; count that as the first
+	}
+	mu.Unlock()
+	wait := 20 * time.Second
+	if woken {
+		wait = 0 // the alarm went off because a check is due
+	}
+	var once sync.Once
+	defer once.Do(func() { close(firstTick) })
 	for {
 		select {
 		case <-quit:
 			return
-		case <-time.After(20 * time.Second):
+		case <-time.After(wait):
 		}
+		if wait > 0 {
+			once.Do(func() { close(firstTick) })
+		}
+		wait = 20 * time.Second
+		tellNextWake()
 		mu.Lock()
 		s := *settings()
 		today := time.Now().Format("2006-01-02")
 		daily := s.DailyAt != "" && cfg.LastDaily != today && time.Now().Format("15:04") >= s.DailyAt
-		every := s.EveryMin > 0 && time.Since(lastAuto) >= time.Duration(s.EveryMin)*time.Minute
+		every := s.EveryMin > 0 && time.Since(cfg.LastAuto) >= time.Duration(s.EveryMin)*time.Minute
 		mu.Unlock()
 		if !daily && !every {
+			once.Do(func() { close(firstTick) })
 			continue
 		}
 		if s.WifiOnly {
@@ -171,17 +193,136 @@ func scheduler() {
 				lastWifi = ok
 			}
 			if !ok {
+				wifiRetry = time.Now().Add(15 * time.Minute)
+				once.Do(func() { close(firstTick) })
 				continue // try again on the next tick, so it runs as soon as Wi-Fi is back
 			}
 		}
-		lastAuto = time.Now()
+		mu.Lock()
+		cfg.LastAuto = time.Now()
 		if daily {
-			mu.Lock()
 			cfg.LastDaily = today
-			saveConfig()
-			mu.Unlock()
 		}
+		saveConfig()
+		mu.Unlock()
+		autoRunning.Store(true)
+		once.Do(func() { close(firstTick) })
 		autoCheck(s.AutoSync)
+		autoRunning.Store(false)
+		tellNextWake()
+	}
+}
+
+var autoRunning atomic.Bool
+
+// nextWake is when the next automatic check is due (zero: none, or the app
+// is not set to check while closed).
+func nextWake() time.Time {
+	mu.Lock()
+	defer mu.Unlock()
+	s := *settings()
+	if !s.Background || !hasSchedule(s) {
+		return time.Time{}
+	}
+	now := time.Now()
+	var t time.Time
+	if s.EveryMin > 0 {
+		t = cfg.LastAuto.Add(time.Duration(s.EveryMin) * time.Minute)
+	}
+	if s.DailyAt != "" {
+		hm, _ := time.ParseInLocation("15:04", s.DailyAt, time.Local)
+		d := time.Date(now.Year(), now.Month(), now.Day(), hm.Hour(), hm.Minute(), 0, 0, time.Local)
+		if cfg.LastDaily == now.Format("2006-01-02") {
+			d = d.AddDate(0, 0, 1)
+		}
+		if t.IsZero() || d.Before(t) {
+			t = d
+		}
+	}
+	if t.Before(wifiRetry) {
+		t = wifiRetry
+	}
+	if min := now.Add(time.Minute); t.Before(min) {
+		t = min
+	}
+	return t
+}
+
+var lastNext int64 = -1
+
+// tellNextWake lets the Android app set an alarm for the next check, so
+// mp3mkr does not have to keep running in between.
+var noWake atomic.Bool
+
+func tellNextWake() {
+	if !appMode() || noWake.Load() {
+		return
+	}
+	var ms int64
+	if t := nextWake(); !t.IsZero() {
+		ms = t.UnixMilli()
+	}
+	if ms != lastNext {
+		lastNext = ms
+		appMsg("NEXT", strconv.FormatInt(ms, 10))
+	}
+}
+
+// needed reports whether anything still needs mp3mkr running.
+func needed() bool {
+	if windowOpen() || autoRunning.Load() {
+		return true
+	}
+	select {
+	case <-firstTick:
+	default:
+		if woken {
+			return true // the check the alarm was for has not run yet
+		}
+	}
+	if busyNow() && !pausedAll.Load() {
+		return true
+	}
+	if appMode() {
+		return false // the phone's alarm wakes us for the next check
+	}
+	s := cur()
+	return (s.Background || noBrowser) && hasSchedule(s)
+}
+
+var hadWindow atomic.Bool
+
+// idleQuit stops mp3mkr once nothing needs it: the window is closed, nothing
+// is syncing and no checks are due while closed. It waits a little first (a
+// reload reconnects within a second).
+func idleQuit() {
+	idle := time.Now()
+	for {
+		select {
+		case <-quit:
+			return
+		case <-time.After(time.Second):
+		}
+		if needed() {
+			idle = time.Now()
+			continue
+		}
+		grace := 12 * time.Second
+		switch {
+		case woken && !hadWindow.Load():
+			grace = 2 * time.Second
+		case appMode():
+			grace = 40 * time.Second // screen off for a moment, switching apps
+		case !hadWindow.Load() && !noBrowser:
+			grace = 90 * time.Second // the browser is still starting
+		}
+		if time.Since(idle) < grace {
+			continue
+		}
+		tellNextWake()
+		log.Println("nothing to do, quitting")
+		stopApp()
+		return
 	}
 }
 

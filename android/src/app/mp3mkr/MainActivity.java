@@ -68,7 +68,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) startAndLoad();
+        if (loaded && !SyncService.running()) { // mp3mkr stopped while out of sight: start it again
+            loaded = false;
+            boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            web.loadData(splash(night), "text/html", "utf-8");
+        }
+        if (loaded) web.evaluateJavascript("window.appShown && appShown()", null);
+        else if (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) startAndLoad();
+    }
+
+    /** Out of sight: the page lets go, so mp3mkr can stop when nothing needs it. */
+    @Override protected void onStop() {
+        super.onStop();
+        if (loaded) web.evaluateJavascript("window.appHidden && appHidden()", null);
     }
 
     private void askPermissions() {

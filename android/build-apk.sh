@@ -46,7 +46,7 @@ done
 
 # 3. resources, code, package, sign
 echo "packaging…"
-VC=$(date +%y%m%d%H); VN=$(date +%Y.%m.%d)
+VC=$(date +%y%m%d%H); VN=${MP3MKR_VERSION:-$(date +%Y.%m.%d)}
 "$BT/aapt2" compile --dir android/res -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/base.apk" -I "$JAR" --manifest android/AndroidManifest.xml --java "$B/gen" \
   ${MP3MKR_DEBUG:+--debug-mode} --min-sdk-version 26 --target-sdk-version 34 --version-code "$VC" --version-name "$VN" "$B/res.zip"

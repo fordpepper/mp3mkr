@@ -94,18 +94,60 @@ func TestNamingStyles(t *testing.T) {
 	if len(ents) != 3 {
 		t.Errorf("expected 3 files after renames, got %d", len(ents))
 	}
-	if got := fileBase("X", "", 7, 120); got != "X" {
+	if got := fileBase(nameInfo{Title: "X", Pos: 7, Total: 120}); got != "X" {
 		t.Errorf("title style: %q", got)
 	}
 	cfg.Settings.Naming = "number"
-	if got := fileBase("X", "", 7, 120); got != "007 X" {
+	if got := fileBase(nameInfo{Title: "X", Pos: 7, Total: 120}); got != "007 X" {
 		t.Errorf("3-digit numbering: %q", got)
+	}
+	check("tn. t (y)", map[string]string{"a": "One.mp3"}) // nothing known: tidied up to the title
+}
+
+func TestNamePatterns(t *testing.T) {
+	in := nameInfo{Title: "Song Name", Artist: "Artist, Guest", Album: "Album Name", Year: "2024-05-01",
+		Genre: "Pop", TrackNo: 3, DiscNo: 1, Pos: 7, Total: 24, Playlist: "Mix"}
+	for tpl, want := range map[string]string{
+		"t":          "Song Name",
+		"ar - t":     "Artist, Guest - Song Name",
+		"fa - t":     "Artist - Song Name",
+		"n t":        "07 Song Name",
+		"a - tn - t": "Album Name - 03 - Song Name",
+		"d-tn t":     "1-03 Song Name",
+		"t (y)":      "Song Name (2024)",
+		"p n - t":    "Mix 07 - Song Name",
+		"aa - t":     "Artist - Song Name",
+		"'a' t g":    "a Song Name Pop",
+		"t by ar":    "Song Name by Artist, Guest",
+		"t [a] {x}":  "Song Name [Album Name] {x}",
+		"ta":         "ta", // not a code
+	} {
+		if got := expandName(tpl, in); got != want {
+			t.Errorf("%q: got %q, want %q", tpl, got, want)
+		}
+	}
+	empty := nameInfo{Title: "Song Name"}
+	for tpl, want := range map[string]string{"ar - t": "Song Name", "t (y)": "Song Name", "a - tn - t": "Song Name",
+		"t - a - ar": "Song Name", "[g] t": "Song Name", "n. t": "Song Name"} {
+		if got := expandName(tpl, empty); got != want {
+			t.Errorf("empty %q: got %q, want %q", tpl, got, want)
+		}
+	}
+	for _, bad := range []string{"hello", "'t'", "  -  "} {
+		if checkTemplate(bad) == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, ok := range []string{"", "artist", "number", "ar - t"} {
+		if err := checkTemplate(ok); err != nil {
+			t.Errorf("rejected %q: %v", ok, err)
+		}
 	}
 }
 
 func TestQualityAndCoverArgs(t *testing.T) {
 	cfg = Config{Settings: defaultSettings()}
-	for _, bad := range []map[string]any{{"quality": "999"}, {"coverPx": 123}, {"workers": 9}, {"naming": "x"}} {
+	for _, bad := range []map[string]any{{"quality": "999"}, {"coverPx": 123}, {"workers": 9}, {"naming": "xyz"}} {
 		if _, err := apiSettings(bad); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
