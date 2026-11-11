@@ -1,0 +1,11 @@
+# built apps (published as GitHub releases)
+dist/
+build/
+# helper programs downloaded by build.sh (large; fetched again when missing)
+assets/linux_amd64/
+assets/windows_amd64/
+assets/android/
+# signing keys never go in the repo
+*.keystore
+*.jks
+*.log

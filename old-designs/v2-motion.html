@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mp3mkr</title>
+<link id="fav" rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#fafafa; --surface:#ffffff; --sunken:#f4f4f5; --line:#e9e9ec; --line2:#dadade;
+  --text:#18181b; --text2:#52525b; --mute:#a1a1aa;
+  --accent:#18181b; --accent-text:#fff;
+  --warn:#d97706; --warn-soft:rgba(217,119,6,.14); --ok:#16a34a; --ok-soft:rgba(22,163,74,.12); --bad:#dc2626; --bad-soft:rgba(220,38,38,.1);
+  --ring:rgba(24,24,27,.08); --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
+  --r:14px; --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.56,.64,1);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0b0b0c; --surface:#141416; --sunken:#1c1c1f; --line:#232327; --line2:#303035;
+    --text:#f4f4f5; --text2:#a1a1aa; --mute:#62626a;
+    --accent:#f4f4f5; --accent-text:#0b0b0c;
+    --warn:#f5a524; --warn-soft:rgba(245,165,36,.14); --ok:#22c55e; --ok-soft:rgba(34,197,94,.12); --bad:#f87171; --bad-soft:rgba(248,113,113,.12);
+    --ring:rgba(255,255,255,.07); --shadow:none;
+  }
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--text)}
+body{font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wrap{max-width:760px;margin:0 auto;padding:40px 16px 96px}
+.rise{animation:rise .6s var(--ease) both;animation-delay:calc(var(--d,0) * 70ms)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+
+/* header */
+header{display:flex;align-items:center;gap:10px;margin-bottom:28px}
+.brand{font-weight:650;font-size:15px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+.logo{width:24px;height:24px;border-radius:7px;background:var(--text);color:var(--bg);display:grid;place-items:center;position:relative;overflow:hidden}
+.logo span{display:flex;gap:2px;align-items:flex-end;height:11px}
+.logo span i{width:2.5px;border-radius:2px;background:currentColor;height:40%;transition:height .3s}
+body.busy .logo span i{animation:eq 1s ease-in-out infinite}
+.logo span i:nth-child(2){height:100%;animation-delay:-.4s!important}
+.logo span i:nth-child(3){height:65%;animation-delay:-.7s!important}
+.status{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--text2);font-size:13px}
+.status span{animation:fadein .4s var(--ease)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--mute);flex:none;position:relative}
+.dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.busy{background:var(--text2);animation:blink 1s ease-in-out infinite}
+.dot.warn{background:var(--warn)}
+.dot.warn::after{content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--warn);animation:ripple 2s var(--ease) infinite}
+@keyframes ripple{from{transform:scale(1);opacity:.9}to{transform:scale(3.2);opacity:0}}
+@keyframes blink{50%{opacity:.25}}
+@keyframes fadein{from{opacity:0}}
+
+/* buttons */
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-weight:500;font-size:13px;white-space:nowrap;transition:background .2s,border-color .2s,box-shadow .3s,transform .15s var(--ease),opacity .2s}
+.btn:hover{background:var(--sunken)}
+.btn:active,.icon:active{transform:scale(.95)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.solid{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.btn.solid:hover{opacity:.88}
+.btn .ok-mark{display:none}
+.btn.added .plus{display:none} .btn.added .ok-mark{display:block;animation:pop .5s var(--spring)}
+.icon{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease),opacity .2s}
+.icon:hover{background:var(--sunken);color:var(--text)}
+.icon.danger:hover{color:var(--bad);background:var(--bad-soft)}
+#checkAll.spinning svg{animation:sp .8s var(--ease)}
+
+/* add panel */
+.add{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:6px;transition:border-color .25s,box-shadow .25s}
+.add:focus-within{border-color:var(--line2);box-shadow:var(--shadow),0 0 0 4px var(--ring)}
+.add .field{display:flex;align-items:center;gap:10px;padding:0 10px;height:42px;color:var(--mute);transition:color .2s}
+.add .field+.field{border-top:1px solid var(--line)}
+.add .field:focus-within{color:var(--text)}
+.add input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--text);font:inherit}
+.add input::placeholder{color:var(--mute)}
+.svc-hint{font-size:11px;font-weight:600;color:var(--text2);background:var(--sunken);padding:2px 8px;border-radius:99px;opacity:0;transform:scale(.9);transition:all .25s var(--spring)}
+.svc-hint.show{opacity:1;transform:none}
+.err{color:var(--bad);font-size:13px;padding:8px 4px 0;animation:shake .4s}
+.err:empty{display:none}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+/* collapsible (banner, tools) */
+.collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--ease),margin .45s var(--ease),opacity .3s;opacity:0}
+.collapse>div{overflow:hidden}
+.collapse.show{grid-template-rows:1fr;opacity:1;margin-top:20px}
+.banner{display:flex;align-items:center;gap:12px;padding:11px 12px 11px 16px;border-radius:var(--r);background:var(--warn-soft)}
+.banner span{flex:1;font-size:13px}
+.tools{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:var(--r);background:var(--sunken);color:var(--text2);font-size:13px}
+.tools.bad{background:var(--bad-soft);color:var(--bad)}
+
+/* list */
+.section{display:flex;align-items:baseline;justify-content:space-between;margin:32px 4px 10px}
+.section h2{font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.list:empty{display:none}
+.item{position:relative;padding:14px 14px 14px 16px;display:grid;grid-template-columns:52px 1fr auto;gap:14px;align-items:center;transition:background .6s}
+.item+.item{border-top:1px solid var(--line)}
+.item.enter{animation:rise .55s var(--ease) both;animation-delay:calc(var(--i,0) * 60ms)}
+.item.leave{animation:leave .35s var(--ease) forwards}
+@keyframes leave{to{opacity:0;transform:translateX(16px)}}
+.item.celebrate{background:var(--ok-soft)}
+
+.cover{width:52px;height:52px;border-radius:10px;background:var(--sunken);position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px var(--ring)}
+.cover .art{position:absolute;inset:0;background:center/cover;opacity:0;transition:opacity .5s,transform .6s var(--ease)}
+.cover .art.loaded{opacity:1}
+.item:hover .cover .art{transform:scale(1.06)}
+.cover .eq{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;gap:3px;padding-bottom:14px;background:rgba(0,0,0,.45);opacity:0;transition:opacity .35s}
+.cover .eq i{width:4px;height:16px;border-radius:2px;background:#fff;transform-origin:bottom;transform:scaleY(.3)}
+.item.syncing .cover .eq{opacity:1}
+.item.syncing .cover .eq i{animation:eq 1s ease-in-out infinite}
+.cover .eq i:nth-child(2){animation-delay:-.3s!important}
+.cover .eq i:nth-child(3){animation-delay:-.6s!important}
+.cover .eq i:nth-child(4){animation-delay:-.15s!important}
+@keyframes eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+.cover .check{position:absolute;inset:0;display:grid;place-items:center;background:var(--ok);color:#fff;opacity:0;transform:scale(.6);pointer-events:none}
+.cover .check svg{width:22px;height:22px;stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30}
+.item.celebrate .cover .check{animation:checkIn 1.8s var(--ease) forwards}
+.item.celebrate .cover .check svg{animation:draw .5s .15s var(--ease) forwards}
+@keyframes checkIn{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1)}75%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pop{0%{transform:scale(.4)}100%{transform:scale(1)}}
+
+.info{min-width:0}
+.title{font-weight:560;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.sep{color:var(--mute);margin:0 6px}
+.state{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text2);margin-top:5px;min-height:19px;font-variant-numeric:tabular-nums}
+.state.warn{color:var(--warn)} .state.bad{color:var(--bad)} .state.ok{color:var(--text2)}
+.state .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.now{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:0;opacity:0;transition:height .3s var(--ease),opacity .3s}
+.item.syncing .now{height:18px;opacity:1}
+.now.swap{animation:swap .35s var(--ease)}
+@keyframes swap{from{opacity:0;transform:translateY(5px)}}
+.acts{display:flex;align-items:center;gap:2px}
+.acts .icon{opacity:0}
+.item:hover .acts .icon,.acts .icon:focus-visible{opacity:1}
+@media (hover:none){.acts .icon{opacity:1}}
+.btn.sync svg{transition:transform .5s var(--ease)}
+.btn.sync:hover svg{transform:rotate(180deg)}
+.item.syncing .btn.sync svg{animation:sp 1.1s linear infinite}
+.item.out .btn.sync{background:var(--accent);color:var(--accent-text);border-color:var(--accent);animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 0 var(--warn-soft)}50%{box-shadow:0 0 0 6px var(--warn-soft)}}
+
+.progress{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent;opacity:0;transition:opacity .4s}
+.item.syncing .progress{opacity:1;background:var(--line)}
+.progress i{display:block;height:100%;width:0;background:var(--text);transition:width .7s var(--ease);position:relative;overflow:hidden}
+.progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);animation:sheen 1.6s linear infinite}
+@keyframes sheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+.extra{grid-column:2/-1;font-size:12.5px;color:var(--text2);display:grid;gap:6px}
+.extra:empty{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.chip{font-size:11.5px;padding:2px 9px;border-radius:99px;background:var(--sunken);color:var(--text2);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:rise .4s var(--ease) both;animation-delay:calc(var(--c,0) * 35ms)}
+.chip.add::before{content:"+ ";color:var(--ok);font-weight:700}
+.chip.rm{text-decoration:line-through;text-decoration-color:var(--mute)}
+.chip.rm::before{content:"− ";color:var(--bad);font-weight:700}
+.chip.more{background:none;color:var(--mute)}
+.warnline{color:var(--mute)}
+details.fails summary{cursor:pointer;color:var(--bad);list-style:none;width:fit-content}
+details.fails summary::-webkit-details-marker{display:none}
+details.fails ul{margin:6px 0 0;padding:10px 12px 10px 28px;background:var(--sunken);border-radius:9px;display:grid;gap:3px;animation:rise .3s var(--ease)}
+
+.empty{text-align:center;padding:56px 16px;color:var(--mute);border:1px dashed var(--line2);border-radius:var(--r)}
+.empty .float{display:inline-block;animation:float 3.5s ease-in-out infinite;margin-bottom:12px}
+.empty svg{width:30px;height:30px;stroke-width:1.4}
+.empty b{display:block;color:var(--text);font-weight:560;margin-bottom:4px}
+@keyframes float{50%{transform:translateY(-6px) rotate(-4deg)}}
+
+/* activity log */
+.log{margin-top:32px}
+.log-head{cursor:pointer;color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;padding:0 4px;display:flex;align-items:center;gap:6px}
+.log-head:hover{color:var(--text2)}
+.log-head svg{width:12px;height:12px;transition:transform .3s var(--ease)}
+.log.open .log-head svg{transform:rotate(90deg)}
+.log .collapse.show{margin-top:10px}
+.log pre{max-height:280px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text2);white-space:pre-wrap}
+.log pre:empty::before{content:"Nothing yet.";color:var(--mute)}
+.log pre .l{display:block;animation:fadein .4s}
+
+/* dialogs */
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);padding:20px;width:min(440px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.25)}
+dialog[open]{animation:dlgIn .3s var(--spring)}
+dialog[open]::backdrop{animation:fadein .3s}
+@keyframes dlgIn{from{opacity:0;transform:translateY(8px) scale(.96)}}
+dialog::backdrop{background:rgba(0,0,0,.35);backdrop-filter:blur(3px)}
+dialog h3{font-size:15px;font-weight:600;margin-bottom:6px}
+dialog p{color:var(--text2);font-size:13px;margin-bottom:18px}
+dialog .row{display:flex;gap:8px;justify-content:flex-end}
+dialog .row .grow{margin-right:auto}
+.pathbar{display:flex;gap:8px;margin-bottom:10px}
+.pathbar input{flex:1;min-width:0;height:32px;border:1px solid var(--line2);border-radius:9px;padding:0 10px;background:var(--sunken);color:var(--text);font:inherit;font-size:13px;outline:0}
+.dirs{height:280px;overflow:auto;border:1px solid var(--line);border-radius:11px;margin-bottom:16px}
+.dirs div{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;font-size:13px;color:var(--text2);transition:background .15s,color .15s;animation:fadein .25s both;animation-delay:calc(var(--k,0) * 12ms)}
+.dirs div:hover{background:var(--sunken);color:var(--text)}
+.dirs div+div{border-top:1px solid var(--line)}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px) scale(.96);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 16px;border-radius:11px;font-size:13px;transition:transform .45s var(--spring),opacity .25s;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
+
+.spin{width:12px;height:12px;border:1.6px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+@media (max-width:560px){
+  .wrap{padding-top:24px}
+  .item{grid-template-columns:46px 1fr;gap:12px}
+  .cover{width:46px;height:46px}
+  .acts{grid-column:1/-1;justify-content:flex-end}
+  .extra{grid-column:1/-1}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+html.still *,html.still *::before,html.still *::after{animation:none!important;transition:none!important}
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="rise" style="--d:0">
+    <div class="brand"><div class="logo"><span><i></i><i></i><i></i></span></div>mp3mkr</div>
+    <div class="status" id="status"></div>
+    <button class="icon" id="checkAll" title="Check for changes"><svg><use href="#i-refresh"/></svg></button>
+    <button class="icon" id="quitBtn" title="Quit mp3mkr"><svg><use href="#i-power"/></svg></button>
+  </header>
+
+  <div class="add rise" style="--d:1">
+    <label class="field"><svg><use href="#i-link"/></svg><input id="url" placeholder="Paste a playlist link" autocomplete="off" spellcheck="false"><span class="svc-hint" id="svcHint"></span></label>
+    <div class="field">
+      <svg><use href="#i-folder"/></svg>
+      <input id="root" placeholder="Music folder" spellcheck="false">
+      <button class="btn" id="pick">Browse</button>
+      <button class="btn solid" id="addBtn"><svg class="plus"><use href="#i-plus"/></svg><svg class="ok-mark"><use href="#i-check"/></svg><span>Add</span></button>
+    </div>
+  </div>
+  <div class="err" id="addErr"></div>
+
+  <div class="collapse" id="toolsWrap"><div><div class="tools" id="tools"></div></div></div>
+  <div class="collapse" id="bannerWrap"><div><div class="banner"><i class="dot warn"></i><span id="bannerText"></span><button class="btn solid" id="syncAll">Sync all</button></div></div></div>
+
+  <div class="section rise" style="--d:2" id="sectionHead"><h2>Playlists</h2></div>
+  <div class="list rise" style="--d:3" id="list"></div>
+  <div class="empty rise" style="--d:2" id="empty"><div class="float"><svg><use href="#i-note"/></svg></div><b>No playlists yet</b>Paste a link from Apple Music, Spotify or YouTube Music above.</div>
+
+  <div class="log rise" style="--d:4" id="logBox">
+    <div class="log-head" id="logHead"><svg><use href="#i-chev"/></svg>Activity</div>
+    <div class="collapse" id="logWrap"><div><pre id="log"></pre></div></div>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <h3>Choose a folder</h3>
+  <div class="pathbar"><button class="icon" id="dlgUp" title="Up"><svg><use href="#i-up"/></svg></button><input id="dlgPath"><button class="btn" id="dlgGo">Go</button></div>
+  <div class="dirs" id="dlgDirs"></div>
+  <div class="row"><button class="btn" id="dlgCancel">Cancel</button><button class="btn solid" id="dlgOk">Use this folder</button></div>
+</dialog>
+<dialog id="rm">
+  <h3 id="rmTitle"></h3>
+  <p>mp3mkr will stop syncing this playlist. Do you also want to delete the songs it downloaded?</p>
+  <div class="row"><button class="btn grow" id="rmCancel">Cancel</button><button class="btn" id="rmKeep">Keep files</button><button class="btn solid" id="rmDel">Delete files</button></div>
+</dialog>
+<dialog id="bye">
+  <h3>Quit mp3mkr?</h3>
+  <p>Syncing stops until you start the app again.</p>
+  <div class="row"><button class="btn" id="byeNo">Cancel</button><button class="btn solid" id="byeYes">Quit</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+if(/[?&]still/.test(location.search)) document.documentElement.classList.add('still');
+if(document.documentElement.classList.contains('still')){ // screenshot helper: make page load wait for covers
+  try{ const x = new XMLHttpRequest(); x.open('GET', '/api/state', false); x.send();
+    JSON.parse(x.responseText).playlists.forEach(p => p.cover && document.write(`<img src="${p.cover}" style="position:absolute;width:1px;height:1px;opacity:.01">`)); }catch(e){}
+}
+const $ = s => document.querySelector(s);
+let S = {playlists: [], tools: {}};
+const notified = new Set();
+const svc = {apple: 'Apple Music', spotify: 'Spotify', youtube: 'YouTube Music'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon = id => `<svg><use href="#i-${id}"/></svg>`;
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const changes = p => (p.added||0) + (p.removed||0);
+
+async function api(path, body){
+  const r = await fetch('/api/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+function ago(t){
+  if(!t || t.startsWith('0001')) return null;
+  const s = (Date.now() - new Date(t)) / 1000;
+  if(s < 60) return 'just now';
+  if(s < 3600) return Math.floor(s/60) + 'm ago';
+  if(s < 86400) return Math.floor(s/3600) + 'h ago';
+  return Math.floor(s/86400) + 'd ago';
+}
+function fmtSpeed(b){ return b >= 1e6 ? (b/1e6).toFixed(b >= 1e7 ? 0 : 1) + ' MB/s' : Math.max(1, Math.round(b/1e3)) + ' KB/s'; }
+function fmtDur(s){ s = Math.round(s); if(s < 60) return s + 's'; const m = Math.round(s/60); return m < 60 ? m + ' min' : Math.floor(m/60) + 'h ' + (m%60) + 'm'; }
+const clock = ms => new Date(ms).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+function set(el, html){ if(el._h !== html){ el._h = html; el.innerHTML = html; } }
+
+// ---------- keyed rows: only changed parts are touched, so animations keep running
+const rows = new Map();
+const prevState = new Map();
+
+function makeRow(p, i){
+  const el = document.createElement('div');
+  el.className = 'item enter';
+  el.style.setProperty('--i', i);
+  el.dataset.id = p.id;
+  el.innerHTML = `
+    <div class="cover"><div class="art"></div><div class="eq"><i></i><i></i><i></i><i></i></div><div class="check">${icon('check')}</div></div>
+    <div class="info"><div class="title"></div><div class="meta"></div><div class="state"></div><div class="now"></div></div>
+    <div class="acts">
+      <button class="icon" data-act="open" title="Open folder">${icon('folder')}</button>
+      <button class="icon danger" data-act="remove" title="Remove">${icon('trash')}</button>
+      <button class="btn sync" data-act="sync">${icon('sync')}<span>Sync</span></button>
+    </div>
+    <div class="extra"></div>
+    <div class="progress"><i></i></div>`;
+  el.addEventListener('animationend', e => { if(e.target === el && e.animationName === 'rise') el.classList.remove('enter'); });
+  return el;
+}
+
+function updateRow(el, p){
+  const out = !p.state && !p.error && changes(p) > 0;
+  el.classList.toggle('syncing', p.state === 'syncing');
+  el.classList.toggle('out', out);
+
+  const art = el.querySelector('.art');
+  if(art._src !== p.cover){
+    art._src = p.cover; art.classList.remove('loaded');
+    if(p.cover && document.documentElement.classList.contains('still')){ art.style.backgroundImage = `url("${p.cover}")`; art.classList.add('loaded'); }
+    else if(p.cover){ const im = new Image(); im.onload = () => { art.style.backgroundImage = `url("${p.cover}")`; art.classList.add('loaded'); }; im.src = p.cover; }
+  }
+  set(el.querySelector('.title'), esc(p.name));
+  const synced = ago(p.lastSync);
+  set(el.querySelector('.meta'), [svc[p.service], p.total ? plural(p.total, 'song') : null, synced ? 'synced ' + synced : 'never synced']
+    .filter(Boolean).map(esc).join('<span class="sep">·</span>'));
+  const path = p.root + (p.dir ? (S.os === 'windows' ? '\\' : '/') + p.dir : '');
+  el.querySelector('[data-act=open]').title = 'Open ' + path;
+
+  const st = el.querySelector('.state');
+  let cls = '', html = '';
+  if(p.state === 'syncing'){
+    const bits = [];
+    if(p.phase === 'Downloading' || p.phase === 'Retrying'){
+      if(p.phase === 'Retrying') bits.push('Retrying');
+      bits.push(p.todo ? `${p.done} of ${p.todo}` : 'Starting');
+      if(p.speed > 0) bits.push(fmtSpeed(p.speed));
+      if(p.eta > 0) bits.push(`${fmtDur(p.eta)} left`, `done ~${clock(p.finishAt)}`);
+      else if(p.done < p.todo) bits.push('estimating…');
+    } else bits.push(p.todo ? `${p.phase} · ${p.done} of ${p.todo}` : (p.phase || 'Starting'));
+    html = `<span class="spin"></span><span class="txt">${bits.map(esc).join('<span class="sep">·</span>')}</span>`;
+  } else if(p.state === 'checking'){
+    html = `<span class="spin"></span><span class="txt">Checking for changes</span>`;
+  } else if(p.error){
+    cls = 'bad'; html = `<i class="dot bad"></i><span class="txt">${esc(p.error)}</span>`;
+  } else if(out){
+    const parts = []; if(p.added) parts.push(p.added + ' new'); if(p.removed) parts.push(p.removed + ' removed');
+    cls = 'warn'; html = `<i class="dot warn"></i><span class="txt">${parts.join(' · ')}</span>`;
+  } else if(ago(p.checked)){
+    cls = 'ok'; html = `<i class="dot ok"></i><span class="txt">Up to date</span>`;
+  }
+  st.className = 'state ' + cls; set(st, html);
+
+  const now = el.querySelector('.now');
+  const nowText = p.state === 'syncing' ? (p.progress || '') : '';
+  if(now._t !== nowText){ now._t = nowText; now.textContent = nowText; now.classList.remove('swap'); void now.offsetWidth; now.classList.add('swap'); }
+
+  const btn = el.querySelector('[data-act=sync]');
+  btn.disabled = !!p.state;
+
+  // pending / removed names, failures, warnings
+  let extra = '';
+  if(out){
+    const chips = [];
+    let c = 0;
+    (p.pending||[]).slice(0, 4).forEach(n => chips.push(`<span class="chip add" style="--c:${c++}" title="${esc(n)}">${esc(n)}</span>`));
+    (p.gone||[]).slice(0, 3).forEach(n => chips.push(`<span class="chip rm" style="--c:${c++}" title="${esc(n)}">${esc(n)}</span>`));
+    const more = changes(p) - chips.length;
+    if(more > 0) chips.push(`<span class="chip more" style="--c:${c++}">and ${more} more</span>`);
+    if(chips.length) extra += `<div class="chips">${chips.join('')}</div>`;
+  }
+  if(p.warning) extra += `<div class="warnline">${esc(p.warning)}</div>`;
+  if((p.failed||[]).length && p.state !== 'syncing')
+    extra += `<details class="fails"><summary>${plural(p.failed.length, 'song')} failed, will retry on next sync</summary><ul>${p.failed.map(f => `<li>${esc(f)}</li>`).join('')}</ul></details>`;
+  const ex = el.querySelector('.extra');
+  if(ex._h !== extra && !(ex.querySelector('details[open]') && extra.includes('fails'))) set(ex, extra);
+
+  const pct = p.state === 'syncing' && p.todo ? Math.max(2, 100 * p.done / p.todo) : (p.state === 'syncing' ? 2 : 0);
+  el.querySelector('.progress i').style.width = pct + '%';
+
+  // celebrate a finished sync
+  const prev = prevState.get(p.id);
+  if(prev === 'syncing' && p.state === '' && !p.error){
+    el.querySelector('.progress i').style.width = '100%';
+    el.classList.add('celebrate');
+    setTimeout(() => el.classList.remove('celebrate'), 1900);
+  }
+  prevState.set(p.id, p.state);
+}
+
+function render(){
+  const ps = S.playlists || [];
+  const list = $('#list');
+  const ids = new Set(ps.map(p => p.id));
+  for(const [id, el] of rows){
+    if(!ids.has(id)){ rows.delete(id); el.classList.add('leave'); setTimeout(() => el.remove(), 350); }
+  }
+  ps.forEach((p, i) => {
+    let el = rows.get(p.id);
+    if(!el){ el = makeRow(p, i); rows.set(p.id, el); }
+    if(list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+    updateRow(el, p);
+  });
+  $('#empty').style.display = ps.length ? 'none' : '';
+  $('#sectionHead').style.display = ps.length ? '' : 'none';
+
+  const t = S.tools || {};
+  $('#toolsWrap').classList.toggle('show', !!(t.error || t.status));
+  $('#tools').className = 'tools' + (t.error ? ' bad' : '');
+  set($('#tools'), t.error ? esc('Setup problem: ' + t.error) : t.status ? `<span class="spin"></span>${esc(t.status)}` : $('#tools')._h || '');
+
+  const outPs = ps.filter(p => !p.state && !p.error && changes(p) > 0);
+  const n = outPs.reduce((a, p) => a + changes(p), 0);
+  const syncing = ps.filter(p => p.state === 'syncing');
+  document.body.classList.toggle('busy', syncing.length > 0);
+  $('#bannerWrap').classList.toggle('show', outPs.length > 0);
+  if(outPs.length) $('#bannerText').textContent = outPs.length === 1
+    ? `${outPs[0].name} has ${plural(n, 'change')} to sync`
+    : `${outPs.length} playlists have ${plural(n, 'change')} to sync`;
+
+  let st = '';
+  if(syncing.length){
+    const eta = Math.max(0, ...syncing.map(p => p.eta || 0));
+    st = `<i class="dot busy"></i><span>Syncing${eta ? ' · ' + fmtDur(eta) + ' left' : ''}</span>`;
+  } else if(n) st = `<i class="dot warn"></i><span>${plural(n, 'change')} waiting</span>`;
+  else if(ps.some(p => p.error)) st = `<i class="dot bad"></i><span>Needs attention</span>`;
+  else if(ps.length) st = `<i class="dot ok"></i><span>All up to date</span>`;
+  set($('#status'), st);
+
+  const sy = syncing.find(p => p.todo);
+  document.title = (sy ? `${Math.round(100 * sy.done / sy.todo)}% · ` : '') + (n ? `(${n}) ` : '') + 'mp3mkr';
+  setFavicon(n > 0);
+  for(const p of outPs){
+    const key = p.id + ':' + p.added + ':' + p.removed;
+    if(!notified.has(key) && document.hidden && 'Notification' in window && Notification.permission === 'granted')
+      new Notification('mp3mkr', {body: `${p.name}: ${p.added} new, ${p.removed} removed`});
+    notified.add(key);
+  }
+  if(!$('#root').value && S.lastRoot) $('#root').value = S.lastRoot;
+}
+
+let favState = null;
+function setFavicon(alert){
+  if(favState === alert) return; favState = alert;
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = dark ? '#f4f4f5' : '#18181b'; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
+  x.fillStyle = dark ? '#18181b' : '#fff';
+  [[18, 22], [29, 34], [40, 26]].forEach(([xx, h]) => { x.beginPath(); x.roundRect(xx, 46 - h, 7, h, 3.5); x.fill(); });
+  if(alert){ x.fillStyle = '#f5a524'; x.beginPath(); x.arc(52, 12, 11, 0, 7); x.fill(); }
+  $('#fav').href = c.toDataURL();
+}
+
+function logLine(e){
+  const pre = $('#log'); const s = document.createElement('span'); s.className = 'l';
+  s.textContent = `${e.t}  ${e.msg}`; pre.append(s);
+  while(pre.childElementCount > 400) pre.firstChild.remove();
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function connect(){
+  const es = new EventSource('/api/events');
+  es.addEventListener('state', e => { S = JSON.parse(e.data); render(); });
+  es.addEventListener('log', e => logLine(JSON.parse(e.data)));
+  es.onerror = () => { es.close(); set($('#status'), '<i class="dot bad"></i><span>Not running</span>'); setTimeout(connect, 3000); };
+}
+
+// ---------- actions
+let rmId = null;
+$('#list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if(!b) return;
+  const id = b.closest('.item').dataset.id, p = S.playlists.find(x => x.id === id);
+  try{
+    if(b.dataset.act === 'sync') await api('sync', {id});
+    if(b.dataset.act === 'open') await api('open', {id});
+    if(b.dataset.act === 'remove'){ rmId = id; $('#rmTitle').textContent = `Remove "${p.name}"?`; $('#rm').showModal(); }
+  }catch(err){ toast(err.message); }
+});
+const doRemove = del => async () => { $('#rm').close(); try{ await api('remove', {id: rmId, deleteFiles: del}); }catch(err){ toast(err.message); } };
+$('#rmKeep').onclick = doRemove(false);
+$('#rmDel').onclick = doRemove(true);
+$('#rmCancel').onclick = () => $('#rm').close();
+
+function guessService(u){
+  if(/music\.apple\.com|itunes\.apple\.com/.test(u)) return 'Apple Music';
+  if(/spotify\.com/.test(u)) return 'Spotify';
+  if(/youtube\.com|youtu\.be/.test(u)) return 'YouTube';
+  return '';
+}
+$('#url').addEventListener('input', () => {
+  const s = guessService($('#url').value), h = $('#svcHint');
+  if(s) h.textContent = s; h.classList.toggle('show', !!s);
+});
+$('#addBtn').onclick = async () => {
+  $('#addErr').textContent = '';
+  const b = $('#addBtn');
+  try{
+    await api('add', {url: $('#url').value, root: $('#root').value});
+    $('#url').value = ''; $('#svcHint').classList.remove('show');
+    b.classList.add('added'); b.querySelector('span').textContent = 'Added';
+    setTimeout(() => { b.classList.remove('added'); b.querySelector('span').textContent = 'Add'; }, 1500);
+    if('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  }catch(err){ const e = $('#addErr'); e.textContent = ''; void e.offsetWidth; e.textContent = err.message; }
+};
+$('#url').addEventListener('keydown', e => { if(e.key === 'Enter') $('#addBtn').click(); });
+// drop a link anywhere on the page
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  const u = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+  if(u){ e.preventDefault(); $('#url').value = u.trim().split('\n')[0]; $('#url').dispatchEvent(new Event('input')); $('#url').focus(); }
+});
+$('#syncAll').onclick = () => api('sync', {}).catch(e => toast(e.message));
+$('#checkAll').onclick = () => {
+  const b = $('#checkAll'); b.classList.remove('spinning'); void b.offsetWidth; b.classList.add('spinning');
+  api('check', {force: true}); toast('Checking playlists for changes');
+};
+$('#quitBtn').onclick = () => $('#bye').showModal();
+$('#byeNo').onclick = () => $('#bye').close();
+$('#byeYes').onclick = async () => {
+  await api('quit').catch(() => {});
+  document.body.innerHTML = '<div class="wrap"><div class="empty rise"><b>mp3mkr has stopped</b>You can close this tab.</div></div>';
+};
+$('#logHead').onclick = () => { $('#logBox').classList.toggle('open'); $('#logWrap').classList.toggle('show'); };
+
+// folder picker
+$('#pick').onclick = async () => {
+  const r = await api('pickdir', {start: $('#root').value}).catch(() => ({ok: false}));
+  if(r.ok){ if(r.path) $('#root').value = r.path; return; }
+  $('#dlg').showModal(); browse($('#root').value);
+};
+let parentDir = '';
+async function browse(path){
+  try{
+    const r = await api('ls', {path});
+    $('#dlgPath').value = r.path; parentDir = r.parent !== r.path ? r.parent : '';
+    const base = r.path.replace(/[\\/]$/, '') + r.sep;
+    $('#dlgDirs').innerHTML = (r.dirs||[]).map((d, k) => `<div style="--k:${Math.min(k, 30)}" data-p="${esc(base + d)}">${icon('folder')}${esc(d)}</div>`).join('')
+      || '<div style="cursor:default;color:var(--mute)">No subfolders</div>';
+  }catch(e){ toast(e.message); }
+}
+$('#dlgDirs').onclick = e => { const d = e.target.closest('div[data-p]'); if(d) browse(d.dataset.p); };
+$('#dlgUp').onclick = () => parentDir && browse(parentDir);
+$('#dlgGo').onclick = () => browse($('#dlgPath').value);
+$('#dlgPath').addEventListener('keydown', e => { if(e.key === 'Enter') browse($('#dlgPath').value); });
+$('#dlgCancel').onclick = () => $('#dlg').close();
+$('#dlgOk').onclick = () => { $('#root').value = $('#dlgPath').value; $('#dlg').close(); };
+
+connect();
+setTimeout(() => api('check', {}).catch(() => {}), 500);
+setInterval(() => api('check', {}).catch(() => {}), 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) api('check', {}).catch(() => {}); });
+setInterval(render, 60 * 1000);
+setFavicon(false);
+</script>
+</body>
+</html>
