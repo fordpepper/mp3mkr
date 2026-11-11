@@ -1,16 +1,14 @@
 package main
 
-// Makes mp3mkr a normal app on the computer: the first start copies it to the
-// user's programs folder and adds it to the app menu (Linux) or the Start
-// menu (Windows), with its icon, so it can be found by searching "mp3mkr".
+// Makes mp3mkr a normal app on Windows: the first start copies it to the
+// user's programs folder and adds it to the Start menu, with its icon, so it
+// can be found by searching "mp3mkr". On Linux it is just a file you
+// double-click; older versions added an app menu entry, which is removed.
 
 import (
 	"bytes"
 	"encoding/binary"
-	"image"
-	"image/color"
-	"image/png"
-	"math"
+	"mp3mkr/internal/appicon"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +50,13 @@ func installedExe() string {
 // installApp copies this program into the programs folder (when it is a
 // different build) and adds the menu entry. Safe to call on every start.
 func installApp() {
+	if runtime.GOOS == "linux" {
+		uninstallLinux()
+		if cur().StartAtLogin {
+			setAutostart(true) // point it at this file
+		}
+		return
+	}
 	dir := installDir()
 	if dir == "" || os.Getenv("MP3MKR_NO_INSTALL") != "" {
 		return
@@ -83,8 +88,6 @@ func installApp() {
 		}
 	}
 	switch runtime.GOOS {
-	case "linux":
-		installLinux(dir, dest)
 	case "windows":
 		installWindows(dir, dest)
 	}
@@ -97,15 +100,27 @@ func installApp() {
 	}
 }
 
-func installLinux(dir, bin string) {
+// uninstallLinux removes the app menu entry and program copy of mp3mkr 1.x.
+func uninstallLinux() {
+	dir := installDir()
+	if dir == "" {
+		return
+	}
 	data := filepath.Dir(dir)
-	icon := filepath.Join(data, "icons", "hicolor", "256x256", "apps", "mp3mkr.png")
-	writeIfChanged(icon, iconPNG(256))
-	writeIfChanged(filepath.Join(data, "applications", "mp3mkr.desktop"), []byte("[Desktop Entry]\n"+
-		"Type=Application\nName=mp3mkr\nGenericName=Playlist to MP3\n"+
-		"Comment=Keep playlists as MP3s on your music player\n"+
-		"Exec=\""+bin+"\"\nIcon=mp3mkr\nTerminal=false\nCategories=AudioVideo;Audio;\n"+
-		"Keywords=music;mp3;playlist;sync;apple;spotify;youtube;\nStartupNotify=false\n"))
+	entry := filepath.Join(data, "applications", "mp3mkr.desktop")
+	if b, err := os.ReadFile(entry); err == nil && bytes.Contains(b, []byte(dir)) {
+		os.Remove(entry)
+		os.Remove(filepath.Join(data, "icons", "hicolor", "256x256", "apps", "mp3mkr.png"))
+		logf("removed the app menu entry of an older version")
+	}
+	self, _ := os.Executable()
+	self, _ = filepath.EvalSymlinks(self)
+	copy := filepath.Join(dir, appName)
+	if filepath.Clean(self) != filepath.Clean(copy) {
+		if err := os.Remove(copy); err == nil {
+			os.Remove(dir) // only if empty
+		}
+	}
 }
 
 func installWindows(dir, bin string) {
@@ -137,40 +152,7 @@ func writeIfChanged(p string, b []byte) {
 
 // ---------------------------------------------------------------- icon
 
-// iconPNG draws the mp3mkr logo: three white bars on a dark rounded square.
-func iconPNG(size int) []byte {
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	s := float64(size)
-	inRound := func(x, y, x0, y0, x1, y1, r float64) float64 {
-		// coverage (0..1) of point in a rounded rectangle, 1px soft edge
-		cx := math.Max(x0+r, math.Min(x, x1-r))
-		cy := math.Max(y0+r, math.Min(y, y1-r))
-		d := math.Hypot(x-cx, y-cy) - r
-		return math.Max(0, math.Min(1, 0.5-d))
-	}
-	m := s * 0.06
-	bars := [][2]float64{{0.34, 0.30}, {0.50, 0.46}, {0.66, 0.36}} // centre x, height
-	bw := s * 0.105
-	for py := 0; py < size; py++ {
-		for px := 0; px < size; px++ {
-			x, y := float64(px)+0.5, float64(py)+0.5
-			a := inRound(x, y, m, m, s-m, s-m, s*0.23)
-			if a == 0 {
-				continue
-			}
-			w := 0.0
-			for _, b := range bars {
-				cx := s * b[0]
-				w = math.Max(w, inRound(x, y, cx-bw/2, s*0.73-s*b[1], cx+bw/2, s*0.73, bw/2))
-			}
-			c := 18 + w*(255-18) // #121214 to white
-			img.SetNRGBA(px, py, color.NRGBA{uint8(c), uint8(c), uint8(c + 2*(1-w)), uint8(255 * a)})
-		}
-	}
-	var buf bytes.Buffer
-	png.Encode(&buf, img)
-	return buf.Bytes()
-}
+func iconPNG(size int) []byte { return appicon.PNG(size) }
 
 // iconICO wraps PNG icons in an .ico file (Windows Vista and later read PNG inside ICO).
 func iconICO() []byte {

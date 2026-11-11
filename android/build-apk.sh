@@ -38,7 +38,7 @@ for abi in ${MP3MKR_ABIS:-arm64-v8a}; do
   L=$B/apk/lib/$abi; mkdir -p "$L"
   case $abi in arm64-v8a) GA=arm64 ;; x86_64) GA=amd64 ;; *) echo "unsupported ABI $abi"; exit 1 ;; esac
   echo "building the mp3mkr program for Android ($abi)…" # static Linux build: runs on Android as is
-  CGO_ENABLED=0 GOOS=linux GOARCH=$GA go build -tags android_app -trimpath -ldflags="-s -w -X main.androidYtdlpTag=$tag" -o "$L/libmp3mkr.so" .
+  CGO_ENABLED=0 GOOS=linux GOARCH=$GA go build -tags android_app -trimpath -ldflags="-s -w -X main.androidYtdlpTag=$tag -X main.version=${MP3MKR_VERSION:-dev}" -o "$L/libmp3mkr.so" .
   for m in library ffmpeg; do unzip -q -o -j "$A/$m-$YDA.aar" "jni/$abi/*" -d "$L"; done
   rm -f "$L/libffprobe.so"
   cp "$A/yt-dlp" "$L/libytdlp.so"

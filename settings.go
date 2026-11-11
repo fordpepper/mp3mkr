@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -140,6 +142,7 @@ func apiSettings(b map[string]any) (any, error) {
 	if s.Naming != old.Naming {
 		go renameAll()
 	}
+	logSettingsChange(old, s)
 	pushState()
 	return nil, nil
 }
@@ -547,6 +550,25 @@ func setAutostart(on bool) error {
 		os.MkdirAll(filepath.Dir(f), 0o755)
 		return os.WriteFile(f, []byte("[Desktop Entry]\nType=Application\nName=mp3mkr\nComment=Keeps your playlists synced\n"+
 			"Exec=\""+self+"\" -background\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"), 0o644)
+	case "darwin":
+		f := filepath.Join(home, "Library", "LaunchAgents", "app.mp3mkr.plist")
+		if !on {
+			os.Remove(f)
+			return nil
+		}
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		var x strings.Builder
+		xml.EscapeText(&x, []byte(self))
+		return os.WriteFile(f, []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>app.mp3mkr</string>
+	<key>ProgramArguments</key><array><string>`+x.String()+`</string><string>-background</string></array>
+	<key>RunAtLoad</key><true/>
+</dict>
+</plist>
+`), 0o644)
 	case "windows":
 		key := `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 		var c *exec.Cmd
@@ -563,4 +585,23 @@ func setAutostart(on bool) error {
 		return nil
 	}
 	return errors.New("not supported on " + runtime.GOOS)
+}
+
+// logSettingsChange writes what changed to the log.
+func logSettingsChange(old, s Settings) {
+	a, _ := json.Marshal(old)
+	b, _ := json.Marshal(s)
+	var ma, mb map[string]any
+	json.Unmarshal(a, &ma)
+	json.Unmarshal(b, &mb)
+	var parts []string
+	for k, v := range mb {
+		if fmt.Sprint(ma[k]) != fmt.Sprint(v) {
+			parts = append(parts, fmt.Sprintf("%s %v → %v", k, ma[k], v))
+		}
+	}
+	sort.Strings(parts)
+	if len(parts) > 0 {
+		logf("Settings changed: %s", strings.Join(parts, ", "))
+	}
 }

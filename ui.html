@@ -69,6 +69,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* header */
 header{display:flex;align-items:center;gap:8px;margin-bottom:22px;position:relative;z-index:20}
+.brand{cursor:pointer;color:inherit;font:inherit;background:none;border:0;padding:4px 6px 4px 0;border-radius:10px;transition:transform .15s var(--ease)}
+.brand:active{transform:scale(.96)}
+.qr{width:min(220px,60vw);margin:4px auto 14px;padding:10px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.qr svg{display:block;width:100%;height:auto;stroke:none}
+.qr svg rect{fill:#fff}.qr svg path{fill:#000}
+.gh{display:block;text-align:center;font:13px "Geist Mono",ui-monospace,monospace;color:var(--text);text-decoration:underline;text-underline-offset:3px;word-break:break-all}
+.ver{font-weight:500;color:var(--mute);font-size:13px;margin-left:4px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.02em}
 .logo{width:28px;height:28px;border-radius:8px;background:var(--text);color:var(--bg);display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
 .logo i{width:3px;height:12px;border-radius:2px;background:currentColor;transform-origin:bottom;transform:scaleY(.5)}
@@ -210,9 +217,16 @@ body.solo .hero h1{font-size:30px}
 .collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--ease),margin .45s var(--ease),opacity .3s;opacity:0}
 .collapse>div{overflow:hidden}
 .collapse.show{grid-template-rows:1fr;opacity:1;margin-top:10px}
-.log pre{max-height:260px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:12px/1.6 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text2);white-space:pre-wrap}
+.log-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.log-copy{font-size:12px;color:var(--mute);padding:4px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .3s,color .2s}
+.log.open .log-copy{opacity:1;pointer-events:auto}
+@media (hover:hover){.log-copy:hover{color:var(--text)}}
+.log pre .t{color:var(--mute)}
+.log pre .ok{color:var(--ok)} .log pre .bad{color:var(--bad)} .log pre .head{color:var(--text);font-weight:600}
+.log pre{max-height:min(520px,60vh);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:12px/1.6 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text2);white-space:pre-wrap}
 .log pre:empty::before{content:"Nothing yet.";color:var(--mute)}
 .log pre .l{display:block;animation:fadein .4s}
+.log pre .l.still{animation:none}
 .tools{margin-top:16px;padding:12px 16px;border-radius:12px;background:var(--sunken);color:var(--text2);font-size:13px;display:none;align-items:center;gap:10px;animation:rise .4s var(--ease)}
 .tools.show{display:flex}
 .tools.bad{background:var(--bad-soft);color:var(--bad)}
@@ -310,6 +324,7 @@ body.locked{overflow:hidden}
 .panes{display:grid}
 .pane{grid-area:1/1;visibility:hidden;opacity:0;transition:opacity .25s,visibility 0s .25s}
 .pane.on{visibility:visible;opacity:1;transition:opacity .3s .05s}
+.set.own{margin-top:10px;border-top:0;padding:4px 2px;min-height:0}
 .set{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);min-height:58px}
 .pane .set:first-child{border-top:0}
 .set .tx{flex:1;min-width:0}
@@ -379,7 +394,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 
 <div class="wrap">
   <header class="rise" style="--d:0">
-    <div class="brand"><div class="logo"><i></i><i></i><i></i></div>mp3mkr</div>
+    <button class="brand" id="brand" type="button" title="About mp3mkr"><div class="logo"><i></i><i></i><i></i></div>mp3mkr</button>
     <div class="grow"></div>
     <button class="btn solid" id="openAdd"><svg><use href="#i-plus"/></svg>Add playlist</button>
     <div class="menu-wrap">
@@ -415,7 +430,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="grid" id="grid"></div>
 
   <div class="log rise" style="--d:3" id="logBox">
-    <div class="log-head" id="logHead"><svg><use href="#i-chev"/></svg>Activity</div>
+    <div class="log-bar"><div class="log-head" id="logHead"><svg><use href="#i-chev"/></svg>Logs</div><button class="log-copy" id="logCopy" type="button">Copy all</button></div>
     <div class="collapse" id="logWrap"><div><pre id="log"></pre></div></div>
   </div>
 </div>
@@ -428,12 +443,20 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="scroll" id="dList"></div>
 </aside>
 
+<dialog id="aboutDlg">
+  <h3>mp3mkr <span class="ver" id="aboutVer"></span></h3>
+  <p>Scan the code to open the mp3mkr page on another device, or open the link.</p>
+  <div class="qr"><svg viewBox="-2 -2 33 33" shape-rendering="crispEdges"><rect x="-2" y="-2" width="33" height="33" fill="#fff"/><path fill="#000" d="M0 0h7v1h-7zM9 0h1v1h-1zM11 0h4v1h-4zM16 0h1v1h-1zM18 0h2v1h-2zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h2v1h-2zM11 1h2v1h-2zM14 1h2v1h-2zM17 1h3v1h-3zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM12 2h5v1h-5zM18 2h3v1h-3zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM10 3h7v1h-7zM18 3h3v1h-3zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h3v1h-3zM12 4h1v1h-1zM14 4h2v1h-2zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM15 5h3v1h-3zM19 5h2v1h-2zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM9 7h6v1h-6zM17 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM12 8h1v1h-1zM14 8h4v1h-4zM19 8h2v1h-2zM24 8h1v1h-1zM27 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM5 9h1v1h-1zM8 9h1v1h-1zM14 9h1v1h-1zM16 9h2v1h-2zM20 9h1v1h-1zM22 9h1v1h-1zM25 9h1v1h-1zM28 9h1v1h-1zM1 10h3v1h-3zM6 10h2v1h-2zM9 10h1v1h-1zM13 10h1v1h-1zM20 10h3v1h-3zM24 10h1v1h-1zM26 10h3v1h-3zM2 11h1v1h-1zM8 11h3v1h-3zM12 11h1v1h-1zM15 11h4v1h-4zM20 11h1v1h-1zM23 11h2v1h-2zM27 11h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM9 12h1v1h-1zM11 12h2v1h-2zM15 12h3v1h-3zM20 12h3v1h-3zM25 12h1v1h-1zM27 12h2v1h-2zM1 13h1v1h-1zM4 13h2v1h-2zM7 13h1v1h-1zM10 13h1v1h-1zM12 13h2v1h-2zM16 13h3v1h-3zM20 13h3v1h-3zM25 13h1v1h-1zM28 13h1v1h-1zM1 14h3v1h-3zM5 14h2v1h-2zM9 14h4v1h-4zM14 14h1v1h-1zM18 14h1v1h-1zM22 14h1v1h-1zM24 14h2v1h-2zM27 14h2v1h-2zM3 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM13 15h2v1h-2zM17 15h1v1h-1zM20 15h3v1h-3zM25 15h1v1h-1zM27 15h1v1h-1zM1 16h1v1h-1zM3 16h1v1h-1zM5 16h6v1h-6zM14 16h1v1h-1zM17 16h1v1h-1zM19 16h2v1h-2zM22 16h2v1h-2zM25 16h1v1h-1zM27 16h2v1h-2zM1 17h3v1h-3zM8 17h1v1h-1zM11 17h2v1h-2zM14 17h1v1h-1zM17 17h2v1h-2zM21 17h2v1h-2zM25 17h2v1h-2zM28 17h1v1h-1zM0 18h1v1h-1zM2 18h2v1h-2zM5 18h5v1h-5zM13 18h1v1h-1zM16 18h1v1h-1zM18 18h1v1h-1zM21 18h1v1h-1zM23 18h2v1h-2zM27 18h2v1h-2zM1 19h1v1h-1zM3 19h1v1h-1zM5 19h1v1h-1zM9 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM19 19h7v1h-7zM27 19h1v1h-1zM0 20h1v1h-1zM4 20h3v1h-3zM8 20h1v1h-1zM11 20h2v1h-2zM17 20h1v1h-1zM19 20h6v1h-6zM8 21h1v1h-1zM10 21h1v1h-1zM12 21h2v1h-2zM16 21h2v1h-2zM19 21h2v1h-2zM24 21h1v1h-1zM26 21h3v1h-3zM0 22h7v1h-7zM9 22h2v1h-2zM14 22h1v1h-1zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h2v1h-2zM27 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h1v1h-1zM12 23h7v1h-7zM20 23h1v1h-1zM24 23h2v1h-2zM27 23h1v1h-1zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM8 24h2v1h-2zM11 24h1v1h-1zM14 24h4v1h-4zM20 24h5v1h-5zM27 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM9 25h2v1h-2zM14 25h1v1h-1zM16 25h3v1h-3zM20 25h1v1h-1zM23 25h2v1h-2zM26 25h3v1h-3zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h1v1h-1zM11 26h2v1h-2zM17 26h3v1h-3zM23 26h3v1h-3zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM10 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM16 27h2v1h-2zM19 27h3v1h-3zM24 27h1v1h-1zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM10 28h1v1h-1zM12 28h10v1h-10zM23 28h2v1h-2zM27 28h2v1h-2z"/></svg></div>
+  <a class="gh" id="ghLink" href="https://github.com/fordpepper/mp3mkr" target="_blank" rel="noopener">github.com/fordpepper/mp3mkr</a>
+  <div class="row"><button class="btn" id="ghCopy" type="button">Copy link</button><button class="btn solid" id="aboutDone" type="button">Done</button></div>
+</dialog>
 <dialog id="addDlg">
   <h3>Add a playlist</h3>
   <p>Paste a link from Apple Music, Spotify or YouTube Music.</p>
   <label class="inp"><svg><use href="#i-link"/></svg><input id="url" placeholder="https://music.apple.com/…" autocomplete="off" spellcheck="false"></label>
   <div class="svc" id="svcs"><span data-s="apple">Apple Music</span><span data-s="spotify">Spotify</span><span data-s="youtube">YouTube Music</span></div>
   <label class="inp"><svg><use href="#i-folder"/></svg><input id="root" placeholder="Music folder" spellcheck="false"><button class="btn" id="pick" type="button">Browse</button></label>
+  <div class="set own"><div class="tx"><b>Own folder</b><span id="ownTx">Makes a folder named after the playlist</span></div><button class="sw on" id="ownDir" type="button" role="switch" aria-checked="true"></button></div>
   <div class="err" id="addErr"></div>
   <div class="row"><button class="btn" id="addCancel">Cancel</button><button class="btn solid" id="addBtn"><svg><use href="#i-plus"/></svg>Add</button></div>
 </dialog>
@@ -500,6 +523,7 @@ if(document.documentElement.classList.contains('still')){ // screenshot helper: 
 const $ = s => document.querySelector(s);
 let S = {playlists: [], tools: {}};
 const notified = new Set();
+const tilde = path => S.home && (path === S.home || path.startsWith(S.home + '/')) ? '~' + path.slice(S.home.length) : path;
 const svcName = {apple: 'Apple Music', spotify: 'Spotify', youtube: 'YouTube Music'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = id => `<svg><use href="#i-${id}"/></svg>`;
@@ -614,6 +638,7 @@ function updateCard(el, p){
 }
 
 // ---------- hero
+const STEPS = {'Reading playlist': [1, 'Reading the playlist'], 'Finding songs': [2, 'Finding songs on YouTube'], 'Downloading': [3, 'Downloading'], 'Retrying': [3, 'Retrying failed songs']};
 function renderHero(ps){
   const hero = $('#hero');
   const syncing = ps.filter(p => p.state === 'syncing');
@@ -632,7 +657,8 @@ function renderHero(ps){
   let kicker, title, sub = '', now = '', cta = '', big = '', pct = 0;
   if(syncing.length){
     const p = syncing[0];
-    kicker = S.paused ? '<i class="dot"></i>Paused' : LD + (p.phase === 'Downloading' ? 'Now syncing' : esc(p.phase || 'Syncing'));
+    const step = STEPS[p.phase];
+    kicker = S.paused ? '<i class="dot"></i>Paused' : LD + (step ? `Step ${step[0]} of 3 · ${step[1]}` : esc(p.phase || 'Starting'));
     cta = S.paused ? `<button class="btn solid" data-hero="resume">${icon('play')}Resume</button>` : `<button class="btn" data-hero="pause">${icon('pause')}Pause</button>`;
     title = esc(p.name);
     const cell = (v, l) => `<span><b>${esc(v)}</b><small>${l}</small></span>`;
@@ -640,7 +666,7 @@ function renderHero(ps){
     now = S.paused ? 'Downloads are paused' : p.progress || ' ';
     pct = p.todo ? Math.max(2, 100 * p.done / p.todo) : 2;
     const w = String(p.todo || 0).length;
-    big = p.todo ? `<span style="display:inline-block;min-width:${w}ch">${p.done}</span><span style="color:var(--mute)">/${p.todo}</span><small>songs</small>` : '';
+    big = p.todo ? `<span style="display:inline-block;min-width:${w}ch">${p.done}</span><span style="color:var(--mute)">/${p.todo}</span><small>${p.phase === 'Finding songs' ? 'found' : 'saved'}</small>` : '';
   } else if(solo){
     const p = solo, out = changes(p) > 0;
     title = esc(p.name);
@@ -767,7 +793,7 @@ function renderDrawerHead(){
   if(!p){ closeDrawer(); return; }
   $('#dArt').style.backgroundImage = p.cover ? `url("${p.cover}")` : '';
   set($('#dTitle'), esc(p.name));
-  set($('#dPath'), '\u200e' + esc(p.root + (p.dir ? (S.os === 'windows' ? '\\' : '/') + p.dir : '')) + '\u200e');
+  set($('#dPath'), '\u200e' + esc(tilde(p.root + (p.dir && p.dir !== '.' ? (S.os === 'windows' ? '\\' : '/') + p.dir : ''))) + '\u200e');
   const syn = p.state === 'syncing';
   $('#dSync').disabled = p.state === 'checking';
   set($('#dSync'), syn ? (S.paused ? icon('play') + 'Resume' : icon('pause') + 'Pause') : icon('sync') + 'Sync');
@@ -854,10 +880,22 @@ $('#openAdd').onclick = () => openAdd();
 $('#url').addEventListener('input', markSvc);
 $('#url').addEventListener('keydown', e => { if(e.key === 'Enter') $('#addBtn').click(); });
 $('#addCancel').onclick = () => closeDlg($('#addDlg'));
+$('#brand').onclick = () => {
+  $('#aboutDlg').showModal();
+  $('#aboutVer').textContent = S.version && S.version !== 'dev' ? 'version ' + S.version : '';
+};
+$('#aboutDone').onclick = () => closeDlg($('#aboutDlg'));
+$('#ghCopy').onclick = async () => { try{ await navigator.clipboard.writeText($('#ghLink').href); toast('Link copied'); }catch(e){ toast($('#ghLink').href); } };
+function setOwn(on){
+  $('#ownDir').classList.toggle('on', on); $('#ownDir').setAttribute('aria-checked', on);
+  $('#ownTx').textContent = on ? 'Makes a folder named after the playlist' : 'Songs go straight into the folder above';
+}
+try{ setOwn(localStorage.getItem('mp3mkr-flat') !== '1'); }catch(e){}
+$('#ownDir').onclick = () => { const on = !$('#ownDir').classList.contains('on'); setOwn(on); try{ localStorage.setItem('mp3mkr-flat', on ? '0' : '1'); }catch(e){} };
 $('#addBtn').onclick = async () => {
   const e = $('#addErr'); e.textContent = '';
   try{
-    await api('add', {url: $('#url').value, root: $('#root').value});
+    await api('add', {url: $('#url').value, root: $('#root').value, flat: !$('#ownDir').classList.contains('on')});
     $('#url').value = ''; closeDlg($('#addDlg')); toast('Playlist added, reading it now…');
     if('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   }catch(err){ void e.offsetWidth; e.textContent = err.message; }
@@ -1040,12 +1078,21 @@ window.appBack = () => {
   return false;
 };
 $('#logHead').onclick = () => { $('#logBox').classList.toggle('open'); $('#logWrap').classList.toggle('show'); };
-function logLine(e){
-  const pre = $('#log'); const s = document.createElement('span'); s.className = 'l';
-  s.textContent = `${e.t}  ${e.msg}`; pre.append(s);
-  while(pre.childElementCount > 400) pre.firstChild.remove();
-  pre.scrollTop = pre.scrollHeight;
+function logLine(e, many){
+  const pre = $('#log'), atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  const s = document.createElement('span'); s.className = many ? 'l still' : 'l';
+  const m = e.msg, t = document.createElement('span'); t.className = 't'; t.textContent = e.t + '  ';
+  const b = document.createElement('span'); b.textContent = m;
+  b.className = /^\s*(✗|ERROR)|failed|could not/i.test(m) ? 'bad' : /^\s*\+ /.test(m) ? 'ok' : /^(Sync |Finished|mp3mkr )/.test(m) ? 'head' : '';
+  s.append(t, b); pre.append(s);
+  while(pre.childElementCount > 3000) pre.firstChild.remove();
+  if(atEnd || many) pre.scrollTop = pre.scrollHeight;
 }
+$('#logCopy').onclick = async () => {
+  const txt = [...$('#log').children].map(x => x.textContent).join('\n');
+  try{ await navigator.clipboard.writeText(txt); toast('Logs copied'); }
+  catch(e){ const r = document.createRange(); r.selectNodeContents($('#log')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected, copy with Ctrl+C'); }
+};
 $('#pick').onclick = async () => {
   const r = await api('pickdir', {start: $('#root').value}).catch(() => ({ok: false}));
   if(r.ok){ if(r.path) $('#root').value = r.path; return; }
@@ -1077,6 +1124,7 @@ function connect(){
   es = new EventSource('/api/events');
   es.addEventListener('state', e => { S = JSON.parse(e.data); render(); });
   es.addEventListener('log', e => logLine(JSON.parse(e.data)));
+  es.addEventListener('logs', e => { $('#log').textContent = ''; (JSON.parse(e.data) || []).forEach(x => logLine(x, true)); });
   es.addEventListener('toast', e => toast(JSON.parse(e.data)));
   const me = es;
   es.onerror = () => { me.close(); if(es === me) es = null; if(stopped || hiddenByApp) return; set($('#heroKicker'), '<i class="dot bad"></i>Not running'); setTimeout(connect, 3000); };

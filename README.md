@@ -8,7 +8,8 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Title, artist, album, track number, year, genre and cover art are written into each file.
 - Songs removed from the playlist are removed from the folder (can be turned off).
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
-- Downloads can be paused and resumed.
+- Each playlist gets its own folder, or its songs go straight into the folder you pick.
+- Downloads can be paused and resumed. *Logs* shows every step in detail.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 
@@ -36,13 +37,14 @@ Get the newest version from **Releases**:
 |---------|---------------|--------------|
 | Android | `mp3mkr-android.apk` | Open it on the phone and allow installing. Share a playlist to mp3mkr to add it. |
 | Windows | `mp3mkr-windows.exe` | Run it once. It adds itself to the Start menu. |
-| Linux   | `mp3mkr-linux`       | Make it executable and run it once. It adds itself to your app menu. |
+| macOS   | `mp3mkr-macos.zip`   | Open the zip and move *mp3mkr* to Applications. The first time, right-click it → *Open* (or *System Settings → Privacy & Security → Open Anyway*). Runs on Apple Silicon and Intel. |
+| Linux   | `mp3mkr-linux.tar.gz` | Extract it and double-click *mp3mkr*. Or in a terminal: `tar xf mp3mkr-linux.tar.gz && ./mp3mkr` |
 
 Everything it needs (yt-dlp, ffmpeg, a JavaScript runtime) is built in.
 
 ## Build
 
-Needs Go. `./build.sh` builds all three into `dist/` (Android also needs the
+Needs Go. `./build.sh` builds all four into `dist/` (Android also needs the
 Android SDK build tools; see `android/build-apk.sh`).
 
 Downloading from YouTube may break YouTube's terms of service; use it for music you own or are allowed to copy.

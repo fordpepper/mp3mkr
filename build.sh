@@ -4,14 +4,15 @@
 #   dist/mp3mkr          Linux x86-64, yt-dlp + ffmpeg + deno built in
 #   dist/mp3mkr.exe      Windows x86-64, yt-dlp + ffmpeg + deno built in
 #   dist/mp3mkr.apk      Android app (arm64), Python + yt-dlp + ffmpeg built in
+#   dist/mp3mkr-macos.zip  macOS app (Apple Silicon + Intel), yt-dlp + ffmpeg + deno built in
 #
 #   ./build.sh            build all (downloads the helper programs the first time)
-#   ./build.sh linux      build one: linux, windows or android
+#   ./build.sh linux      build one: linux, windows, macos or android
 #   ./build.sh --refresh  fetch the newest helper programs, then build
 set -e
 cd "$(dirname "$0")"
 REFRESH=; [ "$1" = "--refresh" ] && { REFRESH=1; shift; }
-TARGETS=${*:-linux windows android}
+TARGETS=${*:-linux windows macos android}
 get() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --speed-limit 2000 --speed-time 30 -o "$@"; }
 
 # fetch <assets dir> <yt-dlp asset> <deno triple> <os>
@@ -25,7 +26,12 @@ fetch() {
   printf '%s' "$tag" > "$tmp/yt-dlp.tag"
 
   echo "[$4] downloading ffmpeg…"
-  if [ "$4" = windows ]; then
+  if [ "${4%-*}" = macos ]; then
+    a=${4#macos-}
+    get "$tmp/ff.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/$a/release/ffmpeg.zip"
+    unzip -q -j "$tmp/ff.zip" ffmpeg -d "$tmp"
+    gzip -9c "$tmp/ffmpeg" > "$tmp/ffmpeg.gz"
+  elif [ "$4" = windows ]; then
     get "$tmp/ff.zip" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
     unzip -q -j "$tmp/ff.zip" '*/bin/ffmpeg.exe' -d "$tmp"
     gzip -9c "$tmp/ffmpeg.exe" > "$tmp/ffmpeg.gz"
@@ -61,14 +67,27 @@ for t in $TARGETS; do
     linux)
       need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
       echo "building dist/mp3mkr…"
-      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/mp3mkr . ;;
+      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${MP3MKR_VERSION:-dev}" -o dist/mp3mkr . ;;
     windows)
       need assets/windows_amd64 && fetch assets/windows_amd64 yt-dlp_win.zip x86_64-pc-windows-msvc windows
       echo "building dist/mp3mkr.exe…"
-      CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/mp3mkr.exe . ;;
+      CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=${MP3MKR_VERSION:-dev}" -o dist/mp3mkr.exe . ;;
+    macos)
+      need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
+      need assets/darwin_amd64 && fetch assets/darwin_amd64 yt-dlp_macos.zip x86_64-apple-darwin macos-amd64
+      echo "building dist/mp3mkr-macos.zip…"
+      M=build/macos; mkdir -p $M
+      for a in arm64 amd64; do
+        CGO_ENABLED=0 GOOS=darwin GOARCH=$a go build -trimpath -ldflags="-s -w -X main.version=${MP3MKR_VERSION:-dev}" -o $M/mp3mkr-$a .
+      done
+      go run ./tools/macapp bundle $M/mp3mkr.app $M/mp3mkr-arm64 $M/mp3mkr-amd64 "${MP3MKR_VERSION:-$(date +%Y.%m.%d)}"
+      # Go signs each program ad hoc; rcodesign (if installed) also seals the app as a whole
+      if command -v rcodesign >/dev/null; then rcodesign sign $M/mp3mkr.app >/dev/null; fi
+      rm -f dist/mp3mkr-macos.zip
+      go run ./tools/macapp zip $M/mp3mkr.app dist/mp3mkr-macos.zip ;;
     android)
       sh android/build-apk.sh ${REFRESH:+--refresh} ;;
-    *) echo "unknown target $t (linux, windows, android)"; exit 1 ;;
+    *) echo "unknown target $t (linux, windows, macos, android)"; exit 1 ;;
   esac
 done
 ls -lh dist/

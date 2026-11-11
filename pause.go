@@ -77,7 +77,7 @@ func (r *syncRun) setPaused(on bool) {
 			r.halted[c] = true
 			killTree(c)
 		}
-		r.speeds = map[string]dlStat{}
+		r.speeds, r.flow = map[string]dlStat{}, nil
 	} else {
 		close(r.resume)
 		r.start = r.start.Add(time.Since(r.pausedAt)) // time paused does not count for the estimate

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -154,5 +156,51 @@ func TestQualityAndCoverArgs(t *testing.T) {
 	}
 	if s := cur(); s.workers() != 4 || s.coverPx() != 500 {
 		t.Errorf("defaults: workers %d cover %d", s.workers(), s.coverPx())
+	}
+}
+
+// Changing the pattern quickly (while typing) must never lose track of files.
+func TestRenameAllConcurrent(t *testing.T) {
+	cfg = Config{Settings: defaultSettings()}
+	manDir = t.TempDir()
+	dir := t.TempDir()
+	man := &Manifest{Tracks: map[string]MEntry{}}
+	for i := 0; i < 40; i++ {
+		id := fmt.Sprint("id", i)
+		f := fmt.Sprintf("Song %d.mp3", i)
+		os.WriteFile(filepath.Join(dir, f), []byte(f), 0o644)
+		man.Tracks[id] = MEntry{File: f, Title: fmt.Sprintf("Song %d", i), Artist: fmt.Sprint("Artist ", i%7), Album: "Album"}
+		man.Order = append(man.Order, id)
+	}
+	saveManifest(dir, man)
+	cfg.Playlists = []*Playlist{{ID: "x", Name: "List", Root: filepath.Dir(dir), Dir: filepath.Base(dir)}}
+	pats := []string{"ar - t", "n t", "a - tn t", "t", "n ar - t", "p n t"}
+	var wg sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			mu.Lock()
+			cfg.Settings.Naming = pats[i%len(pats)]
+			mu.Unlock()
+			renameAll()
+		}(i)
+	}
+	wg.Wait()
+	mu.Lock()
+	cfg.Settings.Naming = "n ar - t"
+	mu.Unlock()
+	renameAll()
+	m := loadManifest(dir)
+	for id, e := range m.Tracks {
+		if _, err := os.Stat(filepath.Join(dir, e.File)); err != nil {
+			t.Errorf("%s: %q missing", id, e.File)
+		}
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 40 {
+		t.Errorf("want 40 files, got %d", len(ents))
+	}
+	if e := m.Tracks["id3"]; e.File != "04 Artist 3 - Song 3.mp3" {
+		t.Errorf("final name %q", e.File)
 	}
 }

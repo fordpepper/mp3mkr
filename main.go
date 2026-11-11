@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -178,6 +179,13 @@ func main() {
 	port := flag.Int("port", defaultPort, "port for the local web UI")
 	flag.BoolVar(&noBrowser, "no-browser", false, "do not open the browser")
 	bg := flag.Bool("background", false, "start without opening a window (used for start at login)")
+	args := os.Args[:1] // macOS Finder may add a "-psn_…" argument
+	for _, a := range os.Args[1:] {
+		if !strings.HasPrefix(a, "-psn_") {
+			args = append(args, a)
+		}
+	}
+	os.Args = args
 	flag.Parse()
 	if *bg {
 		noBrowser = true
@@ -216,6 +224,7 @@ func main() {
 	}
 
 	loadConfig()
+	logf("mp3mkr %s (%s) started on %s/%s, %s, settings in %s", version, buildTag(), osName(), runtime.GOARCH, time.Now().Format("2 Jan 2006"), cdir)
 	go setupTools()
 	go scheduler()
 	go idleQuit()
@@ -320,10 +329,25 @@ func (h *Hub) send(event string, v any) {
 	h.mu.Unlock()
 }
 
+// The last lines of the log, for the Logs section of a window opened later.
+var (
+	logMu   sync.Mutex
+	logRing []map[string]string
+)
+
+const logKeep = 3000
+
 func logf(format string, a ...any) {
 	s := fmt.Sprintf(format, a...)
 	log.Print(s)
-	hub.send("log", map[string]string{"t": time.Now().Format("15:04:05"), "msg": s})
+	e := map[string]string{"t": time.Now().Format("15:04:05"), "msg": s}
+	logMu.Lock()
+	logRing = append(logRing, e)
+	if len(logRing) > logKeep {
+		logRing = append([]map[string]string(nil), logRing[len(logRing)-logKeep*9/10:]...)
+	}
+	hub.send("log", e)
+	logMu.Unlock()
 }
 
 var pushPending = make(chan struct{}, 1)
@@ -375,7 +399,7 @@ func snapshot() any {
 		pls[i] = *p
 	}
 	return map[string]any{"tools": t, "playlists": pls, "lastRoot": cfg.LastRoot, "defaultRoot": defaultRoot(),
-		"os": osName(), "settings": *settings(), "paused": pausedAll.Load(), "codes": nameCodes}
+		"os": osName(), "settings": *settings(), "paused": pausedAll.Load(), "codes": nameCodes, "home": homeDir(), "version": version}
 }
 
 // ---------------------------------------------------------------- HTTP API
@@ -411,14 +435,18 @@ func routes(m *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
-		c := make(chan []byte, 64)
+		c := make(chan []byte, 1024)
+		logMu.Lock() // no line missed or shown twice between the backlog and new lines
 		hub.mu.Lock()
 		hub.subs[c] = true
 		hub.mu.Unlock()
+		backlog, _ := json.Marshal(logRing)
+		logMu.Unlock()
 		hadWindow.Store(true)
 		defer func() { hub.mu.Lock(); delete(hub.subs, c); hub.mu.Unlock() }()
 		b, _ := json.Marshal(snapshot())
 		fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
+		fmt.Fprintf(w, "event: logs\ndata: %s\n\n", backlog)
 		fl.Flush()
 		ping := time.NewTicker(25 * time.Second)
 		defer ping.Stop()
@@ -561,15 +589,24 @@ func apiAdd(b map[string]any) (any, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, fmt.Errorf("cannot use folder: %v", err)
 	}
+	flat, _ := b["flat"].(bool) // songs straight into root, no folder of its own
 	mu.Lock()
 	for _, p := range cfg.Playlists {
 		if p.URL == raw && p.Root == root {
 			mu.Unlock()
 			return nil, errors.New("this playlist is already synced to that folder")
 		}
+		if flat && p.Dir != "" && filepath.Join(p.Root, p.Dir) == root {
+			mu.Unlock()
+			return nil, fmt.Errorf("%s already uses that folder. Pick another one or turn on Own folder", p.Name)
+		}
 	}
 	p := &Playlist{ID: strconv.FormatInt(time.Now().UnixNano(), 36), URL: raw, Service: svc, Root: root, Name: "Loading…"}
+	if flat {
+		p.Dir = "."
+	}
 	cfg.Playlists = append(cfg.Playlists, p)
+	logf("Added %s playlist %s → %s", svcName(p.Service), p.URL, p.Root)
 	cfg.LastRoot = root
 	saveConfig()
 	mu.Unlock()
@@ -611,8 +648,10 @@ func apiRemove(b map[string]any) (any, error) {
 			os.Remove(filepath.Join(dir, e.File))
 		}
 		deleteManifest(dir)
-		os.Remove(filepath.Join(dir, sanitize(p.Dir)+".m3u8")) // left by older versions
-		os.Remove(dir)                                         // only succeeds if empty
+		if p.Dir != "." {
+			os.Remove(filepath.Join(dir, sanitize(p.Dir)+".m3u8")) // left by older versions
+			os.Remove(dir)                                         // only succeeds if empty
+		}
 		logf("Removed %s and its files", p.Name)
 	}
 	pushState()
@@ -1796,6 +1835,9 @@ func ensureDir(p *Playlist, name string) {
 			if q != p && q.Root == p.Root && strings.EqualFold(q.Dir, dir) {
 				used = true
 			}
+			if q != p && q.Dir == "." && strings.EqualFold(q.Root, filepath.Join(p.Root, dir)) {
+				used = true // another playlist puts its songs straight into that folder
+			}
 		}
 		if !used {
 			break
@@ -1867,6 +1909,7 @@ func checkPlaylist(p *Playlist) {
 	}
 	p.Synced = len(man.Tracks) - len(removed)
 	saveConfig()
+	logf("Checked %s (%s): %d songs, %d on disk, %d new, %d removed", p.Name, svcName(p.Service), len(f.Tracks), p.Synced, len(added), len(removed))
 }
 
 // syncRun holds the state of one sync: progress, speed and ETA bookkeeping.
@@ -1878,6 +1921,7 @@ type syncRun struct {
 	used    map[string]bool
 	failed  []string
 	speeds  map[string]dlStat
+	flow    []flowEv // recent downloaded data (last speedWindow)
 	sizes   []float64
 	start   time.Time
 	done    int
@@ -1899,6 +1943,15 @@ type syncRun struct {
 type dlStat struct {
 	speed float64
 	at    time.Time
+	bytes float64 // downloaded so far
+}
+
+// flowEv is a piece of downloaded data, for the average speed.
+const speedWindow = 10 * time.Second
+
+type flowEv struct {
+	at    time.Time
+	bytes float64
 }
 
 type encJob struct {
@@ -1921,6 +1974,11 @@ func syncPlaylist(p *Playlist) {
 		setState(p, func(p *Playlist) { p.Error = err.Error() })
 		return
 	}
+	setState(p, func(p *Playlist) {
+		p.Phase, p.Progress, p.Done, p.Todo = "Reading playlist", "Getting the song list from "+svcName(p.Service), 0, 0
+	})
+	t0 := time.Now()
+	logf("Sync %s: step 1 of 3, reading the playlist from %s", p.Name, svcName(p.Service))
 	f, err := fetchPlaylist(p)
 	if err != nil {
 		setState(p, func(p *Playlist) { p.Error = err.Error() })
@@ -1967,8 +2025,12 @@ func syncPlaylist(p *Playlist) {
 	for _, t := range added {
 		redo[t.ID] = true
 	}
+	renameMu.Lock()
 	used := renameToTitles(dir, f.Tracks, man, redo, f.Name)
-	os.Remove(filepath.Join(dir, sanitize(p.Dir)+".m3u8")) // older versions wrote one
+	renameMu.Unlock()
+	if p.Dir != "." {
+		os.Remove(filepath.Join(dir, sanitize(p.Dir)+".m3u8")) // older versions wrote one
+	}
 	saveManifest(dir, man)
 
 	r := &syncRun{p: p, dir: dir, man: man, used: used, speeds: map[string]dlStat{}, covers: map[string][]byte{}, total: len(f.Tracks), name: f.Name}
@@ -1980,8 +2042,10 @@ func syncPlaylist(p *Playlist) {
 		for i := range added {
 			todo[i] = &added[i]
 		}
+		logf("Sync %s: step 2 of 3, finding %d song(s) on YouTube", f.Name, len(todo))
 		matched := r.findSongs(todo)
 		if len(matched) > 0 {
+			logf("Sync %s: step 3 of 3, downloading %d song(s), %d at a time (%s)", f.Name, len(matched), cur().workers(), qualityText())
 			r.tmp, _ = os.MkdirTemp("", "mp3mkr-")
 			stop := r.startMeter()
 			failed := r.downloadAll(matched, cur().workers())
@@ -2000,7 +2064,9 @@ func syncPlaylist(p *Playlist) {
 		}
 	}
 
+	renameMu.Lock()
 	renameToTitles(dir, f.Tracks, man, nil, f.Name) // the pattern may have changed meanwhile
+	renameMu.Unlock()
 	man.Order = man.Order[:0]
 	for _, t := range f.Tracks {
 		if _, ok := man.Tracks[t.ID]; ok {
@@ -2017,7 +2083,7 @@ func syncPlaylist(p *Playlist) {
 	p.LastSync = time.Now()
 	p.Checked = time.Now()
 	mu.Unlock()
-	logf("Finished %s: %d songs, %d failed", f.Name, len(man.Tracks), len(r.failed))
+	logf("Finished %s in %s: %d songs in %s, %d failed", f.Name, time.Since(t0).Round(time.Second), len(man.Tracks), dir, len(r.failed))
 	mediaScan(dir)
 }
 
@@ -2044,8 +2110,8 @@ func (r *syncRun) findSongs(todo []*Track) []*Track {
 					}
 				}
 				var err error
+				var m ytResult
 				if t.YTID == "" {
-					var m ytResult
 					if m, err = matchYouTube(t); err == nil {
 						t.YTID = m.ID
 					}
@@ -2056,9 +2122,22 @@ func (r *syncRun) findSongs(todo []*Track) []*Track {
 					logf("  ✗ %s - %s: %v", t.Artist, t.Title, err)
 				} else {
 					out = append(out, t)
+					if m.ID != "" {
+						kind := "song"
+						if m.Video {
+							kind = "video"
+						}
+						if m.Explicit {
+							kind += ", explicit"
+						}
+						logf("  found %s - %s (%s) → YouTube %s: \"%s\" by %s (%s, %s) youtu.be/%s",
+							t.Artist, t.Title, mmss(t.DurMs/1000), kind, m.Title, m.Artist, mmss(m.Dur), durDiff(t.DurMs/1000, m.Dur), m.ID)
+					} else {
+						logf("  found %s - %s (%s) → youtu.be/%s", t.Artist, t.Title, mmss(t.DurMs/1000), t.YTID)
+					}
 				}
 				r.mu.Unlock()
-				setState(p, func(p *Playlist) { p.Done++; p.Progress = t.Artist + " - " + t.Title })
+				setState(p, func(p *Playlist) { p.Done++; p.Progress = "Found " + t.Artist + " - " + t.Title })
 			}
 		}()
 	}
@@ -2093,13 +2172,26 @@ func (r *syncRun) startMeter() func() {
 				eta = 0
 				continue
 			}
-			speed := 0.0
 			for id, s := range r.speeds {
-				if time.Since(s.at) < 4*time.Second {
-					speed += s.speed
-				} else if time.Since(s.at) > 30*time.Second {
+				if time.Since(s.at) > 30*time.Second {
 					delete(r.speeds, id)
 				}
+			}
+			// Songs download in bursts with pauses in between (finding the
+			// next video), so show the average over the last seconds.
+			cut := 0
+			for cut < len(r.flow) && time.Since(r.flow[cut].at) > speedWindow {
+				cut++
+			}
+			r.flow = r.flow[cut:]
+			sum := 0.0
+			for _, f := range r.flow {
+				sum += f.bytes
+			}
+			span := min(speedWindow, time.Since(r.start)).Seconds()
+			speed := 0.0
+			if span >= 1 {
+				speed = sum / span
 			}
 			remaining := float64(r.todo - r.done)
 			elapsed := time.Since(r.start).Seconds()
@@ -2151,7 +2243,10 @@ func (r *syncRun) downloadAll(tracks []*Track, procs int) []*Track {
 	r.mu.Lock()
 	r.todo, r.done, r.start = len(tracks), 0, time.Now()
 	r.mu.Unlock()
-	setState(r.p, func(p *Playlist) { p.Phase = phase; p.Done, p.Todo = 0, len(tracks) })
+	setState(r.p, func(p *Playlist) {
+		p.Phase, p.Progress = phase, "Starting the downloads"
+		p.Done, p.Todo = 0, len(tracks)
+	})
 
 	encQ := make(chan encJob, 64)
 	var encWG sync.WaitGroup
@@ -2287,8 +2382,12 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) (failed, again []
 			switch {
 			case parts[0] == "P" && len(parts) >= 5:
 				sp, _ := strconv.ParseFloat(parts[4], 64)
+				got, _ := strconv.ParseFloat(parts[2], 64)
 				r.mu.Lock()
-				r.speeds[parts[1]] = dlStat{speed: sp, at: time.Now()}
+				if d := got - r.speeds[parts[1]].bytes; d > 0 && !r.paused {
+					r.flow = append(r.flow, flowEv{time.Now(), d})
+				}
+				r.speeds[parts[1]] = dlStat{speed: sp, at: time.Now(), bytes: got}
 				r.mu.Unlock()
 			case parts[0] == "D" && len(parts) >= 3:
 				id, path := parts[1], strings.Join(parts[2:], "|")
@@ -2299,6 +2398,7 @@ func (r *syncRun) runBatch(batch []*Track, encQ chan<- encJob) (failed, again []
 				delete(r.speeds, id)
 				if st, err := os.Stat(path); err == nil {
 					r.sizes = append(r.sizes, float64(st.Size()))
+					logf("  ↓ downloaded youtu.be/%s (%s, %s)", id, mb(float64(st.Size())), strings.TrimPrefix(filepath.Ext(path), "."))
 				}
 				r.mu.Unlock()
 				for _, t := range byID[id] {
@@ -2373,7 +2473,7 @@ func (r *syncRun) publish(name string) {
 	setState(r.p, func(p *Playlist) {
 		p.Done, p.Todo = done, todo
 		if name != "" {
-			p.Progress = name
+			p.Progress = "Saved " + name
 		}
 	})
 }
@@ -2443,7 +2543,15 @@ func (r *syncRun) finish(j encJob) {
 	r.man.Tracks[t.ID] = e
 	saveManifest(r.dir, r.man)
 	r.mu.Unlock()
-	logf("  + %s", name)
+	size := ""
+	if st, err := os.Stat(filepath.Join(r.dir, file)); err == nil {
+		size = ", " + mb(float64(st.Size()))
+	}
+	cov := "no cover"
+	if coverPath != "" {
+		cov = fmt.Sprintf("cover %dpx", cur().coverPx())
+	}
+	logf("  + %s → %s (%s%s)", name, file, cov, size)
 }
 
 func uniqueName(base string, used map[string]bool) string {
@@ -2492,28 +2600,50 @@ func fileBase(in nameInfo) string {
 }
 
 // renameAll applies a new file name style to every idle playlist.
+var (
+	renameMu   sync.Mutex  // one rename pass at a time: two at once lose track of files
+	renameMore atomic.Bool // the pattern changed again while renaming
+)
+
+// renameAll renames every playlist's files to the current pattern. Calls
+// while a pass runs are folded into one more pass afterwards.
 func renameAll() {
-	mu.Lock()
-	var dirs, names []string
-	for _, p := range cfg.Playlists {
-		if p.State == "" && p.Dir != "" {
-			dirs = append(dirs, filepath.Join(p.Root, p.Dir))
-			names = append(names, p.Name)
-		}
+	renameMore.Store(true)
+	for renameMore.Load() && renameMu.TryLock() {
+		renamePass()
+		renameMu.Unlock()
 	}
-	mu.Unlock()
-	for i, dir := range dirs {
-		man := loadManifest(dir)
-		if len(man.Tracks) == 0 {
-			continue
+}
+
+func renamePass() {
+	for renameMore.Swap(false) {
+		mu.Lock()
+		var list []*Playlist
+		for _, p := range cfg.Playlists {
+			if p.Dir != "" {
+				list = append(list, p)
+			}
 		}
-		tracks := make([]Track, len(man.Order))
-		for i, id := range man.Order {
-			tracks[i] = Track{ID: id}
+		mu.Unlock()
+		for _, p := range list {
+			mu.Lock()
+			idle, dir, name := p.State == "", filepath.Join(p.Root, p.Dir), p.Name
+			mu.Unlock()
+			if !idle {
+				continue // a running sync renames at its end
+			}
+			man := loadManifest(dir)
+			if len(man.Tracks) == 0 {
+				continue
+			}
+			tracks := make([]Track, len(man.Order))
+			for i, id := range man.Order {
+				tracks[i] = Track{ID: id}
+			}
+			renameToTitles(dir, tracks, man, nil, name)
+			saveManifest(dir, man)
+			mediaScan(dir)
 		}
-		renameToTitles(dir, tracks, man, nil, names[i])
-		saveManifest(dir, man)
-		mediaScan(dir)
 	}
 }
 
@@ -3261,6 +3391,9 @@ func newerYtdlp(bundledTag string) string {
 
 // buildTag identifies this build, so starting a different version can
 // replace a running one.
+// version is set by build.sh (-X main.version=1.3).
+var version = "dev"
+
 func buildTag() string {
 	tagOnce.Do(func() {
 		h := sha256.New()
@@ -3389,4 +3522,51 @@ func fileArtist(t *Track) string {
 		return firstArtist(t.Artist)
 	}
 	return t.Artist
+}
+
+func svcName(s string) string {
+	switch s {
+	case "apple":
+		return "Apple Music"
+	case "spotify":
+		return "Spotify"
+	case "youtube":
+		return "YouTube Music"
+	}
+	return s
+}
+
+func mmss(sec int) string {
+	if sec <= 0 {
+		return "?:??"
+	}
+	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
+}
+
+func mb(n float64) string { return fmt.Sprintf("%.1f MB", n/1e6) }
+
+func durDiff(want, got int) string {
+	if want <= 0 || got <= 0 {
+		return "length unknown"
+	}
+	d := got - want
+	if d == 0 {
+		return "same length"
+	}
+	return fmt.Sprintf("%+ds", d)
+}
+
+func qualityText() string {
+	if q := cur().Quality; q != "" {
+		return q + " kbit/s MP3"
+	}
+	return "best MP3 quality, V0"
+}
+
+func homeDir() string {
+	if runtime.GOOS == "windows" || appMode() {
+		return "" // paths there are shown in full
+	}
+	h, _ := os.UserHomeDir()
+	return h
 }
