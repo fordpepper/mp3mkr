@@ -40,6 +40,8 @@ html,body{background:var(--bg);color:var(--text)}
 html{-webkit-tap-highlight-color:transparent}
 button,.card,.sw,.code{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 html{scrollbar-gutter:stable}
+/* scrollbars in the theme's colors (a light bar in dark mode looked broken) */
+html,.drawer .scroll,.log pre,.dirs,dialog{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
 body{font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:"ss01";-webkit-font-smoothing:antialiased}
 svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .wrap{max-width:980px;margin:0 auto;padding:32px 20px 96px}
@@ -47,7 +49,7 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 @keyframes fadein{from{opacity:0}}
 @keyframes sp{to{transform:rotate(360deg)}}
-@keyframes eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+@keyframes eq{0%,100%{clip-path:inset(72% 0 0 0 round 9px)}50%{clip-path:inset(0 0 0 0 round 9px)}}
 
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-weight:550;font-size:13px;white-space:nowrap;transition:background .2s,opacity .2s,transform .15s var(--ease),box-shadow .3s}
@@ -60,7 +62,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease)}
 @media (hover:hover){.icon:hover{background:var(--sunken);color:var(--text)}}
 .ld{--ld-fg:var(--surface);width:15px;height:15px;border-radius:4.5px;background:currentColor;display:inline-flex;align-items:flex-end;justify-content:center;gap:1.6px;padding-bottom:3.5px;flex:none;vertical-align:-2px}
-.ld i{width:2px;height:8px;border-radius:1px;background:var(--ld-fg);transform-origin:bottom;animation:eq 1s ease-in-out infinite}
+.ld i{width:2px;height:8px;border-radius:1px;background:var(--ld-fg);animation:eq 1s ease-in-out infinite}
 .ld i:nth-child(2){animation-delay:-.35s}.ld i:nth-child(3){animation-delay:-.7s}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--mute);flex:none;position:relative}
 .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.warn{background:var(--warn)}
@@ -78,8 +80,8 @@ header{display:flex;align-items:center;gap:8px;margin-bottom:22px;position:relat
 .ver{font-weight:500;color:var(--mute);font-size:13px;margin-left:4px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.02em}
 .logo{width:28px;height:28px;border-radius:8px;background:var(--text);color:var(--bg);display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
-.logo i{width:3px;height:12px;border-radius:2px;background:currentColor;transform-origin:bottom;transform:scaleY(.5)}
-.logo i:nth-child(2){transform:scaleY(1)} .logo i:nth-child(3){transform:scaleY(.7)}
+.logo i{width:3px;height:12px;border-radius:2px;background:currentColor;clip-path:inset(50% 0 0 0 round 9px)}
+.logo i:nth-child(2){clip-path:inset(0 0 0 0 round 9px)} .logo i:nth-child(3){clip-path:inset(30% 0 0 0 round 9px)}
 body.busy .logo i{animation:eq 1s ease-in-out infinite}
 body.busy .logo i:nth-child(2){animation-delay:-.35s} body.busy .logo i:nth-child(3){animation-delay:-.7s}
 header .grow{flex:1}
@@ -93,7 +95,7 @@ header .grow{flex:1}
 .hero .in{position:relative;display:flex;gap:24px;align-items:center;padding:24px;width:100%}
 .hero .art{width:128px;height:128px;border-radius:14px;flex:none;background:var(--sunken) center/cover;box-shadow:0 10px 30px rgba(0,0,0,.18);position:relative;transition:transform .6s var(--spring)}
 .hero .art .eq{position:absolute;right:10px;bottom:10px;display:flex;gap:2.5px;align-items:flex-end;justify-content:center;width:28px;height:28px;padding-bottom:7px;border-radius:8px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:0;transition:opacity .3s}
-.hero .art .eq i{width:3px;height:13px;background:#121214;border-radius:2px;transform-origin:bottom;animation:eq 1s ease-in-out infinite}
+.hero .art .eq i{width:3px;height:13px;background:#121214;border-radius:2px;animation:eq 1s ease-in-out infinite}
 .hero .art .eq i:nth-child(2){animation-delay:-.3s}.hero .art .eq i:nth-child(3){animation-delay:-.6s}
 .hero.syncing .art .eq{opacity:1}
 .paused .eq i,.paused .eqbig i,body.paused .logo i,.paused .bar i::after{animation-play-state:paused!important}
@@ -167,18 +169,18 @@ body.solo .hero h1{font-size:30px}
 .card.syncing .play button{display:none}
 .card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:17px;background:#fff;display:none;align-items:flex-end;justify-content:center;gap:5px;padding-bottom:15px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
 .card.syncing .eqbig{display:flex}
-.card .eqbig i{width:7px;height:28px;border-radius:3.5px;background:#121214;transform-origin:bottom;animation:eq 1s ease-in-out infinite}
+.card .eqbig i{width:7px;height:28px;border-radius:3.5px;background:#121214;animation:eq 1s ease-in-out infinite}
 .card .eqbig i:nth-child(2){animation-delay:-.35s}.card .eqbig i:nth-child(3){animation-delay:-.7s}
 .card .ring{position:absolute;right:10px;bottom:10px;width:34px;height:34px;opacity:0;transition:opacity .3s}
 .card.syncing .ring{opacity:1}
 .card .ring circle{fill:none;stroke-width:3.5}
 .card .ring .bg{stroke:rgba(255,255,255,.3)}
 .card .ring .fg{stroke:#fff;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .8s var(--ease)}
-.done-flash{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;background:var(--ok);color:#fff;opacity:0;pointer-events:none}
-.done-flash svg{width:44px;height:44px;stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30}
+.done-flash{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;background:rgba(0,0,0,.16);opacity:0;pointer-events:none}
+.done-flash svg{width:46px;height:46px;padding:12px;border-radius:50%;background:var(--ok);color:#fff;stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30;box-shadow:0 6px 18px rgba(0,0,0,.18);box-sizing:border-box}
 .celebrate .done-flash{animation:flash 1.9s var(--ease) forwards}
 .celebrate .done-flash svg{animation:draw .55s .15s var(--ease) forwards}
-@keyframes flash{0%{opacity:0}12%{opacity:.92}75%{opacity:.92}100%{opacity:0}}
+@keyframes flash{0%{opacity:0}15%{opacity:1}70%{opacity:1}100%{opacity:0}}
 @keyframes draw{to{stroke-dashoffset:0}}
 .card .t{margin-top:10px;font-weight:620;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -242,9 +244,6 @@ body.aside .wrap{transform:translateX(var(--aside,0))}
 .tools.show{display:flex}
 .tools.bad{background:var(--bad-soft);color:var(--bad)}
 
-/* the pile of saved songs */
-#pile{position:fixed;left:0;bottom:0;width:100%;z-index:1;touch-action:manipulation;display:block}
-#pile[hidden]{display:none}
 /* dialogs */
 dialog{margin:auto;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);padding:22px;width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.28)}
 dialog[open]{animation:dlgIn .35s var(--spring)}
@@ -310,7 +309,6 @@ dialog .row .grow{margin-right:auto}
 }
 @media (hover:none){
   .card:active .cv{transform:scale(.97);transition-duration:.15s}
-  .card:not(.syncing) .play{display:none}
 }
 body.locked{overflow:hidden}
 @media (prefers-reduced-motion: reduce){
@@ -334,8 +332,10 @@ body.locked{overflow:hidden}
 #setDlg{width:min(500px,calc(100vw - 32px));padding:20px 22px}
 #setDlg h3{margin-bottom:14px}
 .tabs{margin:0 0 6px}
-.tabs button{height:30px}
-.panes{display:grid}
+.tabs button{height:30px;min-width:0;padding:0 4px;overflow:hidden;text-overflow:ellipsis}
+.tabs .sh{display:none}
+@media (max-width:420px){ .tabs button{font-size:12px} .tabs .lg{display:none} .tabs .sh{display:inline} }
+.panes{display:grid;grid-template-columns:minmax(0,1fr)}
 .pane{grid-area:1/1;visibility:hidden;opacity:0;transition:opacity .25s,visibility 0s .25s}
 .pane.on{visibility:visible;opacity:1;transition:opacity .3s .05s}
 .set.own{margin-top:10px;border-top:0;padding:4px 2px;min-height:0}
@@ -382,7 +382,10 @@ body.locked{overflow:hidden}
 .preset.on{color:var(--text);background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--text)}
 .preset:active{transform:scale(.96)}
 @media (hover:hover){.preset:hover{color:var(--text)}}
-.sub{font-size:12px;font-weight:600;color:var(--mute);margin-top:4px}
+.ownpat{display:flex;flex-direction:column;gap:10px;animation:rise .35s var(--ease) both}
+.ownpat[hidden]{display:none}
+.preset svg{width:13px;height:13px;margin:-2px 4px 0 -2px;vertical-align:middle}
+.set.first{border-top:0;padding-top:4px}
 .tpl input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:14px "Geist Mono",ui-monospace,monospace;height:100%}
 .tpl.bad{border-color:var(--bad)}
 .preview{font-size:12.5px;color:var(--text2);min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -412,6 +415,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
@@ -429,7 +433,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
         <div class="lbl">Appearance</div>
         <div class="seg" id="themeSeg"><span class="pill"></span><button data-t="">System</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
         <hr>
-        <button class="mi" id="openSet"><svg><use href="#i-clock"/></svg>Settings</button>
+        <button class="mi" id="openSet"><svg><use href="#i-sliders"/></svg>Settings</button>
         <button class="mi" id="quitBtn"><svg><use href="#i-power"/></svg>Quit mp3mkr</button>
       </div>
     </div>
@@ -499,7 +503,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 </dialog>
 <dialog id="setDlg">
   <h3>Settings</h3>
-  <div class="seg tabs" id="setTabs"><span class="pill"></span><button data-p="0" class="on">Schedule</button><button data-p="1">Downloads</button><button data-p="2">Files</button><button data-p="3">App</button></div>
+  <div class="seg tabs" id="setTabs"><span class="pill"></span><button data-p="0" class="on"><span class="lg">Schedule</span><span class="sh">Checks</span></button><button data-p="1"><span class="lg">Downloads</span><span class="sh">Quality</span></button><button data-p="2">Names</button><button data-p="3">Folders</button><button data-p="4">App</button></div>
   <div class="panes">
     <div class="pane on">
       <div class="set" id="everyRow"><div class="tx"><b>Check regularly</b></div><div class="ctl dim">every <input class="num" id="everyMin" type="number" min="1" max="1440" inputmode="numeric"> min</div><button class="sw" data-k="every" role="switch"></button></div>
@@ -511,19 +515,22 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
       <div class="set wrap"><div class="tx"><b>Quality</b></div><div class="ctl"><div class="seg" data-k="quality" data-v=',320,192,128' data-l="Best,320,192,128"></div></div></div>
       <div class="set"><div class="tx"><b>Explicit versions</b><span>Prefer uncensored songs</span></div><button class="sw" data-k="clean" data-inv role="switch"></button></div>
       <div class="set wrap"><div class="tx"><b>Cover size</b></div><div class="ctl"><div class="seg" data-k="coverPx" data-v="0,600,1000" data-l="500,600,1000 px" data-num></div></div></div>
-      <div class="set"><div class="tx"><b>Downloads at once</b></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
+      <div class="set"><div class="tx"><b>Downloads at once</b><span>Fewer use less memory</span></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
+      <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
     </div>
     <div class="pane">
-      <div class="set col"><div class="tx"><b>File names</b><span>Pick one, or type your own pattern below.</span></div>
+      <div class="set col first"><div class="tx"><b>How songs are named</b></div>
         <div class="presets" id="presets"></div>
-        <div class="sub">Own pattern</div>
-        <label class="tpl" id="tplBox"><input id="tpl" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="t"></label>
-        <div class="preview" id="nameEx"></div>
-        <div class="codes" id="codes"></div>
-        <div class="hint">Other text stays as typed. Put it in 'quotes' if it looks like a code.</div>
+        <div class="ownpat" id="ownBox" hidden>
+          <label class="tpl" id="tplBox"><input id="tpl" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="t"></label>
+          <div class="preview" id="nameEx"></div>
+          <div class="codes" id="codes"></div>
+          <div class="hint">Tap a code to add it. Other text stays as typed; put it in 'quotes' if it looks like a code.</div>
+        </div>
       </div>
-      <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
-      <div class="set col"><div class="tx"><b>Where playlists are saved</b><span>Change it any time. The songs move along.</span></div><div class="folders" id="folders"></div></div>
+    </div>
+    <div class="pane">
+      <div class="set col first"><div class="tx"><b>Where playlists are saved</b><span>Change it any time. The songs move along.</span></div><div class="folders" id="folders"></div></div>
     </div>
     <div class="pane">
       <div class="set" id="bgRow"><div class="tx"><b>Check while closed</b><span id="bgTx">Keeps running only when checks are on</span></div><button class="sw" data-k="background" role="switch"></button></div>
@@ -539,7 +546,6 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="row"><button class="btn" id="byeNo">Cancel</button><button class="btn solid" id="byeYes">Quit</button></div>
 </dialog>
 <div class="dropzone" id="drop">Drop the playlist link</div>
-<canvas id="pile" aria-hidden="true" hidden></canvas>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -756,7 +762,6 @@ function render(){
   ps.forEach(p => updateCard(cards.get(p.id), p));
 
   document.body.classList.toggle('solo', ps.length === 1);
-  pile.set(ps.some(p => p.synced > 0));
   $('#plHead').hidden = !ps.length;
   const {n, syncing} = renderHero(ps);
   const t = S.tools || {}, tb = $('#tools');
@@ -1012,15 +1017,21 @@ function expandTpl(tpl){
   return found ? out : null;
 }
 const PRESETS = ['t', 'ar - t', 'n t', 'n ar - t', 'a - tn t'];
-$('#presets').innerHTML = PRESETS.map(p => `<button class="preset" type="button" data-p="${esc(p)}">${esc(expandTpl(p))}</button>`).join('');
+$('#presets').innerHTML = PRESETS.map(p => `<button class="preset" type="button" data-p="${esc(p)}">${esc(expandTpl(p))}</button>`).join('')
+  + `<button class="preset" type="button" data-own>${icon('plus')}Own pattern</button>`;
+// the pattern field and its codes only show when "Own pattern" is chosen
+let ownMode = false;
+const normTpl = v => v.trim().replace(/\s+/g, ' ') || 't';
+function setOwnMode(on){ ownMode = on; $('#ownBox').hidden = !on; showTpl(); }
 $('#presets').addEventListener('click', e => {
   const b = e.target.closest('.preset'); if(!b) return;
-  $('#tpl').value = b.dataset.p; showTpl(); saveTpl(true);
+  if(b.hasAttribute('data-own')){ setOwnMode(true); if(matchMedia('(hover:hover)').matches) $('#tpl').focus(); return; }
+  $('#tpl').value = b.dataset.p; setOwnMode(false); saveTpl(true);
 });
 function showTpl(){
   const v = $('#tpl').value, ex = expandTpl(v.trim() || 't');
-  const norm = v.trim().replace(/\s+/g, ' ') || 't';
-  document.querySelectorAll('#presets .preset').forEach(b => b.classList.toggle('on', b.dataset.p === norm));
+  const norm = normTpl(v);
+  document.querySelectorAll('#presets .preset').forEach(b => b.classList.toggle('on', b.hasAttribute('data-own') ? ownMode : !ownMode && b.dataset.p === norm));
   $('#tplBox').classList.toggle('bad', !ex); $('#nameEx').classList.toggle('bad', !ex);
   if(ex) set($('#nameEx'), `<b>${esc(ex)}</b>.mp3`); else set($('#nameEx'), 'Use at least one code, like t for the title');
   return ex;
@@ -1051,7 +1062,13 @@ function syncSettings(){
   if(saved === null && (st.theme || '') !== (window.themeChoice || '')){ applyTheme(st.theme || ''); markTheme(); setFavicon(favState, true); }
   $('#byeText').textContent = st.background ? 'Checks stop until you open mp3mkr again.' : 'A running sync finishes first.';
   if(S.os === 'android'){ $('#loginRow').hidden = true; $('#bgTx').textContent = 'Wakes up only to check, then stops'; }
-  if(S.server){ $('#loginRow').hidden = true; $('#bgRow').hidden = true; $('#quitBtn').hidden = true; } // a server always runs (Ctrl+C stops it)
+  if(S.server){ // a server runs until it is stopped here or with Ctrl+C
+    $('#loginRow').hidden = true; $('#bgRow').hidden = true;
+    $('#quitBtn').lastChild.textContent = 'Stop server';
+    document.querySelector('#bye h3').textContent = 'Stop the server?';
+    $('#byeYes').textContent = 'Stop';
+    $('#byeText').textContent = 'Nobody can use mp3mkr until it is started again on the server.';
+  }
   if(!setOpen) return;
   const busy = document.activeElement && $('#setDlg').contains(document.activeElement) && document.activeElement.matches('input,select');
   document.querySelectorAll('#setDlg .sw[data-k]').forEach(b => {
@@ -1067,8 +1084,12 @@ function syncSettings(){
   $('#dailyRow').classList.toggle('off', !st.dailyAt);
   renderFolders();
   if(S.codes && !$('#codes').childElementCount) $('#codes').innerHTML = S.codes.map(c => `<button class="code" type="button" data-c="${esc(c.code)}"><b>${esc(c.code)}</b>${esc(c.desc)}</button>`).join('');
-  if(document.activeElement !== $('#tpl') && !tplTimer_pending()){ $('#tpl').value = legacyTpl(st.naming || ''); showTpl(); }
-  $('#wNum').textContent = st.workers || 4;
+  if(document.activeElement !== $('#tpl') && !tplTimer_pending()){
+    $('#tpl').value = legacyTpl(st.naming || '');
+    if(!PRESETS.includes(normTpl($('#tpl').value))) ownMode = true; // a pattern of their own
+    $('#ownBox').hidden = !ownMode; showTpl();
+  }
+  $('#wNum').textContent = st.workers || S.autoWorkers || 4;
   if(busy) return;
   if(st.everyMin > 0) lastEvery = st.everyMin;
   $('#everyMin').value = st.everyMin > 0 ? st.everyMin : lastEvery;
@@ -1117,7 +1138,7 @@ $('#setDlg').addEventListener('click', e => {
   const o = e.target.closest('.seg[data-k] button');
   if(o){ const seg = o.parentElement, v = o.dataset.v; saveSet({[seg.dataset.k]: seg.hasAttribute('data-num') ? +v : v}); }
 });
-const setW = d => saveSet({workers: Math.min(8, Math.max(1, (S.settings.workers || 4) + d))});
+const setW = d => saveSet({workers: Math.min(8, Math.max(1, (S.settings.workers || S.autoWorkers || 4) + d))});
 $('#wDown').onclick = () => setW(-1); $('#wUp').onclick = () => setW(1);
 $('#everyMin').addEventListener('change', () => {
   let v = Math.round(+$('#everyMin').value); if(!(v >= 1)) v = 1; if(v > 1440) v = 1440;
@@ -1188,265 +1209,6 @@ $('#dlgPath').addEventListener('keydown', e => { if(e.key === 'Enter') browse($(
 $('#dlgCancel').onclick = () => closeDlg($('#dlg'));
 $('#dlgOk').onclick = () => { if(dlgResolve){ dlgResolve($('#dlgPath').value); dlgResolve = null; } closeDlg($('#dlg')); };
 
-// ---------- the pile: covers of saved songs fill the empty space at the bottom
-// Rounded squares fall in as songs are saved and tumble onto each other; the
-// oldest drop out through the floor, so the pile never grows into the page.
-// Rigid-body physics after Box2D-Lite (Erin Catto): box contacts by clipping,
-// impulses carried over between frames, so stacks stand still. The animation
-// stops completely once everything rests.
-const pile = (() => {
-  const cv = $('#pile'), ctx = cv.getContext('2d');
-  const SC = 40, DT = 1 / 60, ITER = 10, GRAV = 10; // 40 px = 1 m
-  const calmNow = () => STILL || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W = 0, H = 0, dpr = 1, S = 48, on = false, raf = 0, last = 0, acc = 0, wanted = false, loading = false, restFor = 0;
-  let boxes = [], walls = [], arbiters = new Map();
-
-  // --- tiny 2D math on plain numbers
-  const body = (x, y, w, h, mass) => {
-    const b = {x, y, a: 0, vx: 0, vy: 0, w: 0, hw: w / 2, hh: h / 2, im: 0, iI: 0, f: 0.6, id: body.n = (body.n || 0) + 1};
-    if(mass){ b.im = 1 / mass; b.iI = 12 / (mass * (w * w + h * h)); }
-    return b;
-  };
-  function collide(A, B){
-    const ca = Math.cos(A.a), sa = Math.sin(A.a), cb = Math.cos(B.a), sb = Math.sin(B.a);
-    const dx = B.x - A.x, dy = B.y - A.y;
-    const dAx = ca * dx + sa * dy, dAy = -sa * dx + ca * dy;   // RotAᵀ·d
-    const dBx = cb * dx + sb * dy, dBy = -sb * dx + cb * dy;   // RotBᵀ·d
-    // C = RotAᵀ·RotB
-    const c11 = ca * cb + sa * sb, c12 = -ca * sb + sa * cb, c21 = -sa * cb + ca * sb, c22 = sa * sb + ca * cb;
-    const a11 = Math.abs(c11), a12 = Math.abs(c12), a21 = Math.abs(c21), a22 = Math.abs(c22);
-    const fAx = Math.abs(dAx) - A.hw - (a11 * B.hw + a12 * B.hh), fAy = Math.abs(dAy) - A.hh - (a21 * B.hw + a22 * B.hh);
-    if(fAx > 0 || fAy > 0) return null;
-    const fBx = Math.abs(dBx) - (a11 * A.hw + a21 * A.hh) - B.hw, fBy = Math.abs(dBy) - (a12 * A.hw + a22 * A.hh) - B.hh;
-    if(fBx > 0 || fBy > 0) return null;
-    const rel = 0.95, abs = 0.01;
-    let axis = 0, sep = fAx, nx = dAx > 0 ? ca : -ca, ny = dAx > 0 ? sa : -sa;
-    if(fAy > rel * sep + abs * A.hh){ axis = 1; sep = fAy; nx = dAy > 0 ? -sa : sa; ny = dAy > 0 ? ca : -ca; }
-    if(fBx > rel * sep + abs * B.hw){ axis = 2; sep = fBx; nx = dBx > 0 ? cb : -cb; ny = dBx > 0 ? sb : -sb; }
-    if(fBy > rel * sep + abs * B.hh){ axis = 3; sep = fBy; nx = dBy > 0 ? -sb : sb; ny = dBy > 0 ? cb : -cb; }
-    let fnx, fny, front, snx, sny, neg, pos, negE, posE, inc;
-    const side = (px, py, h1, h2, sx, sy) => { const s = px * sx + py * sy; return [-s + h1, s + h1]; };
-    if(axis === 0){ fnx = nx; fny = ny; front = A.x * fnx + A.y * fny + A.hw; snx = -sa; sny = ca; [neg, pos] = side(A.x, A.y, A.hh, 0, snx, sny); negE = 3; posE = 1; inc = incident(B, fnx, fny, cb, sb); }
-    else if(axis === 1){ fnx = nx; fny = ny; front = A.x * fnx + A.y * fny + A.hh; snx = ca; sny = sa; [neg, pos] = side(A.x, A.y, A.hw, 0, snx, sny); negE = 2; posE = 4; inc = incident(B, fnx, fny, cb, sb); }
-    else if(axis === 2){ fnx = -nx; fny = -ny; front = B.x * fnx + B.y * fny + B.hw; snx = -sb; sny = cb; [neg, pos] = side(B.x, B.y, B.hh, 0, snx, sny); negE = 3; posE = 1; inc = incident(A, fnx, fny, ca, sa); }
-    else { fnx = -nx; fny = -ny; front = B.x * fnx + B.y * fny + B.hh; snx = cb; sny = sb; [neg, pos] = side(B.x, B.y, B.hw, 0, snx, sny); negE = 2; posE = 4; inc = incident(A, fnx, fny, ca, sa); }
-    let cp = clip(inc, -snx, -sny, neg, negE); if(cp.length < 2) return null;
-    cp = clip(cp, snx, sny, pos, posE); if(cp.length < 2) return null;
-    const out = [];
-    for(const p of cp){
-      const s = fnx * p.x + fny * p.y - front;
-      if(s <= 0){
-        let f = p.f; if(axis >= 2) f = [f[1], f[0], f[3], f[2]];
-        out.push({x: p.x - s * fnx, y: p.y - s * fny, nx, ny, sep: s, key: f.join(''), Pn: 0, Pt: 0});
-      }
-    }
-    return out.length ? out : null;
-  }
-  // the incident edge of box B (corners with feature numbers: in1, in2, out1, out2)
-  function incident(B, fnx, fny, c, s){
-    const nx = -(c * fnx + s * fny), ny = -(-s * fnx + c * fny), h = B.hw, k = B.hh;
-    let v;
-    if(Math.abs(nx) > Math.abs(ny)) v = nx > 0 ? [[h, -k, 3, 4], [h, k, 4, 1]] : [[-h, k, 1, 2], [-h, -k, 2, 3]];
-    else v = ny > 0 ? [[h, k, 4, 1], [-h, k, 1, 2]] : [[-h, -k, 2, 3], [h, -k, 3, 4]];
-    return v.map(([x, y, i2, o2]) => ({x: B.x + c * x - s * y, y: B.y + s * x + c * y, f: [0, i2, 0, o2]}));
-  }
-  function clip(vin, nx, ny, off, edge){
-    const out = [], d0 = nx * vin[0].x + ny * vin[0].y - off, d1 = nx * vin[1].x + ny * vin[1].y - off;
-    if(d0 <= 0) out.push(vin[0]);
-    if(d1 <= 0) out.push(vin[1]);
-    if(d0 * d1 < 0){
-      const t = d0 / (d0 - d1), src = d0 > 0 ? vin[0] : vin[1], f = src.f.slice();
-      if(d0 > 0){ f[0] = edge; f[1] = 0; } else { f[2] = edge; f[3] = 0; }
-      out.push({x: vin[0].x + t * (vin[1].x - vin[0].x), y: vin[0].y + t * (vin[1].y - vin[0].y), f});
-    }
-    return out;
-  }
-  function step(){
-    const all = walls.concat(boxes.filter(b => !b.out));
-    const seen = new Set();
-    for(let i = 0; i < all.length; i++) for(let j = i + 1; j < all.length; j++){
-      const A = all[i], B = all[j];
-      if(!A.im && !B.im) continue;
-      const r = A.hw + A.hh + B.hw + B.hh, dx = B.x - A.x, dy = B.y - A.y;
-      if(A.im && B.im && dx * dx + dy * dy > r * r * 0.55) continue; // far apart
-      const key = A.id < B.id ? A.id + ':' + B.id : B.id + ':' + A.id;
-      const [P, Q] = A.id < B.id ? [A, B] : [B, A];
-      const cs = collide(P, Q);
-      if(!cs){ arbiters.delete(key); continue; }
-      seen.add(key);
-      const old = arbiters.get(key);
-      if(old) for(const c of cs){ const o = old.cs.find(o => o.key === c.key); if(o){ c.Pn = o.Pn; c.Pt = o.Pt; } }
-      arbiters.set(key, {a: P, b: Q, cs, f: Math.sqrt(P.f * Q.f)});
-    }
-    for(const k of arbiters.keys()) if(!seen.has(k)) arbiters.delete(k);
-    for(const b of boxes) if(b.im) b.vy += DT * GRAV;
-    for(const arb of arbiters.values()) pre(arb);
-    for(let i = 0; i < ITER; i++) for(const arb of arbiters.values()) impulse(arb);
-    for(const b of boxes){ b.x += DT * b.vx; b.y += DT * b.vy; b.a += DT * b.w; }
-    for(let i = boxes.length - 1; i >= 0; i--) if(boxes[i].out && boxes[i].y - 2 > H / SC) boxes.splice(i, 1);
-  }
-  function pre(arb){
-    const A = arb.a, B = arb.b;
-    for(const c of arb.cs){
-      const r1x = c.x - A.x, r1y = c.y - A.y, r2x = c.x - B.x, r2y = c.y - B.y;
-      const rn1 = r1x * c.nx + r1y * c.ny, rn2 = r2x * c.nx + r2y * c.ny;
-      c.mn = 1 / (A.im + B.im + A.iI * (r1x * r1x + r1y * r1y - rn1 * rn1) + B.iI * (r2x * r2x + r2y * r2y - rn2 * rn2));
-      const tx = c.ny, ty = -c.nx, rt1 = r1x * tx + r1y * ty, rt2 = r2x * tx + r2y * ty;
-      c.mt = 1 / (A.im + B.im + A.iI * (r1x * r1x + r1y * r1y - rt1 * rt1) + B.iI * (r2x * r2x + r2y * r2y - rt2 * rt2));
-      c.bias = -0.2 / DT * Math.min(0, c.sep + 0.01);
-      const Px = c.Pn * c.nx + c.Pt * tx, Py = c.Pn * c.ny + c.Pt * ty;
-      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
-      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
-    }
-  }
-  function impulse(arb){
-    const A = arb.a, B = arb.b;
-    for(const c of arb.cs){
-      const r1x = c.x - A.x, r1y = c.y - A.y, r2x = c.x - B.x, r2y = c.y - B.y;
-      let dvx = B.vx - B.w * r2y - A.vx + A.w * r1y, dvy = B.vy + B.w * r2x - A.vy - A.w * r1x;
-      let dPn = c.mn * (-(dvx * c.nx + dvy * c.ny) + c.bias);
-      const Pn0 = c.Pn; c.Pn = Math.max(Pn0 + dPn, 0); dPn = c.Pn - Pn0;
-      let Px = dPn * c.nx, Py = dPn * c.ny;
-      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
-      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
-      dvx = B.vx - B.w * r2y - A.vx + A.w * r1y; dvy = B.vy + B.w * r2x - A.vy - A.w * r1x;
-      const tx = c.ny, ty = -c.nx;
-      let dPt = -c.mt * (dvx * tx + dvy * ty);
-      const max = arb.f * c.Pn, Pt0 = c.Pt; c.Pt = Math.min(max, Math.max(-max, Pt0 + dPt)); dPt = c.Pt - Pt0;
-      Px = dPt * tx; Py = dPt * ty;
-      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
-      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
-    }
-  }
-  const moving = () => boxes.some(b => b.out || b.vx * b.vx + b.vy * b.vy + b.w * b.w * 0.3 > 0.004);
-
-  // --- the page around it
-  function measure(){
-    const wrap = $('.wrap'), used = wrap.lastElementChild.getBoundingClientRect().bottom + 28, doc = document.documentElement;
-    return {w: doc.clientWidth, h: doc.scrollHeight > innerHeight + 1 ? 0 : Math.max(0, Math.floor(innerHeight - used))};
-  }
-  function setWalls(){
-    const w = W / SC, h = H / SC, t = 2;
-    walls = [body(w / 2, h + t / 2, w + 4 * t, t, 0), body(-t / 2, h / 2 - 20, t, h + 40, 0), body(w + t / 2, h / 2 - 20, t, h + 40, 0)];
-    arbiters.clear();
-  }
-  function resize(){
-    const {w, h} = measure(), ns = Math.round(Math.min(64, Math.max(38, w / 24)));
-    const show = wanted && h >= ns * 1.6;
-    cv.hidden = !show;
-    if(!show){ on = false; stop(); return; }
-    dpr = Math.min(2, devicePixelRatio || 1);
-    if(w !== W || h !== H || !on){
-      const dh = (h - H) / SC;
-      if(on) for(const b of boxes){ b.y += dh; b.x = Math.min(w / SC - b.hw, Math.max(b.hw, b.x)); }
-      W = w; H = h; S = ns;
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px';
-      setWalls();
-    }
-    const was = on; on = true;
-    if(!was && !loading) fill(); else { trim(); kick(); }
-  }
-  const capacity = () => Math.max(0, Math.floor(W * Math.max(0, H - S * 0.5) / (S * S) * 0.55));
-  function sprite(img, s){
-    const n = Math.ceil(s * dpr), c = document.createElement('canvas'); c.width = c.height = n;
-    const g = c.getContext('2d'), r = n * 0.14;
-    g.beginPath(); g.roundRect(0, 0, n, n, r); g.clip();
-    g.drawImage(img, 0, 0, n, n);
-    g.strokeStyle = 'rgba(0,0,0,.14)'; g.lineWidth = Math.max(1, dpr); g.beginPath(); g.roundRect(.5, .5, n - 1, n - 1, r); g.stroke();
-    return c;
-  }
-  // a song's cover: shown only once its picture has loaded, and only once per album
-  function add(song, x, y){
-    if(boxes.some(b => !b.out && b.key === song.k)) return Promise.resolve(null);
-    const s = Math.round(S * (0.9 + Math.random() * 0.2)), im = new Image();
-    im.decoding = 'async';
-    im.src = `/api/cover?p=${encodeURIComponent(song.p)}&f=${encodeURIComponent(song.f)}&s=${Math.round(S * 1.15 * dpr)}`;
-    return im.decode().then(() => {
-      if(!on || boxes.some(b => !b.out && b.key === song.k)) return null;
-      const m = s / SC, b = body(x ?? (m / 2 + Math.random() * (W / SC - m)), y ?? -m, m, m, m * m);
-      b.a = (Math.random() - .5) * 0.6; b.w = (Math.random() - .5) * 2;
-      b.pic = sprite(im, s); b.s = s; b.key = song.k;
-      boxes.push(b);
-      return b;
-    }).catch(() => null); // no cover: not shown
-  }
-  // too many, or piled too high: the oldest fall out through the floor
-  function trim(){
-    const live = boxes.filter(b => !b.out);
-    let n = live.length - capacity();
-    if(n <= 0 && live.length && !moving()){
-      const top = Math.min(...live.map(b => b.y - Math.max(b.hw, b.hh) * 1.2)) * SC;
-      if(top < S * 0.3) n = 1;
-    }
-    for(let i = 0; i < n && i < live.length; i++) live[i].out = true;
-    if(n > 0){ arbiters.clear(); for(const b of boxes) b.vy += 0.01; }
-  }
-  async function fill(){
-    loading = true;
-    try{
-      const list = (await fetch('/api/pile?n=' + Math.max(1, capacity())).then(r => r.json()) || []).reverse(); // oldest first
-      boxes = []; arbiters.clear();
-      const per = Math.max(1, Math.floor(W / (S * 1.15)));
-      await Promise.all(list.map((s, i) => add(s, (S * 0.6 + (i % per) * S * 1.12 + Math.random() * 6) / SC, (H - S * 0.6 - Math.floor(i / per) * S * 1.15) / SC)));
-      boxes.sort((a, b) => b.y - a.y); // bottom (oldest) first, as added
-      for(let i = 0; i < 400 && moving(); i++) step(); // settle before showing: no work on every open
-      trim(); draw(); kick();
-    }catch(e){}
-    loading = false;
-  }
-  function draw(){
-    if(!on) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
-    for(const b of boxes){
-      const c = Math.cos(b.a) * dpr, s = Math.sin(b.a) * dpr;
-      ctx.setTransform(c, s, -s, c, b.x * SC * dpr, b.y * SC * dpr);
-      ctx.drawImage(b.pic, -b.s / 2, -b.s / 2, b.s, b.s);
-    }
-  }
-  function frame(t){
-    raf = 0;
-    if(!on) return;
-    acc += Math.min(0.1, (t - (last || t)) / 1000); last = t;
-    while(acc >= DT){ step(); acc -= DT; }
-    restFor = moving() ? 0 : restFor + 1;
-    if(restFor === 20) trim();
-    draw();
-    if(restFor < 40 || boxes.some(b => b.out)) raf = requestAnimationFrame(frame);
-    else { last = 0; for(const b of boxes){ b.vx = b.vy = b.w = 0; } }
-  }
-  function kick(){
-    if(!on || raf) return;
-    restFor = 0;
-    if(calmNow()){ for(let i = 0; i < 600 && (moving() || boxes.some(b => b.out)); i++) step(); draw(); return; }
-    last = 0; acc = 0; raf = requestAnimationFrame(frame);
-  }
-  function stop(){ if(raf) cancelAnimationFrame(raf); raf = 0; }
-
-  // a song was saved: its cover drops in from the top
-  async function saved(song){
-    if(!on) return;
-    if(await add(song)){ trim(); kick(); }
-  }
-  // a tap makes a cover hop
-  cv.addEventListener('pointerdown', e => {
-    if(calmNow()) return;
-    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / SC, y = (e.clientY - r.top) / SC;
-    for(let i = boxes.length - 1; i >= 0; i--){
-      const b = boxes[i], c = Math.cos(b.a), s = Math.sin(b.a), dx = x - b.x, dy = y - b.y;
-      if(!b.out && Math.abs(c * dx + s * dy) < b.hw && Math.abs(-s * dx + c * dy) < b.hh){
-        b.vy = -7 - Math.random() * 2; b.vx = (Math.random() - .5) * 4; b.w = (Math.random() - .5) * 10; kick(); return;
-      }
-    }
-  });
-
-  let pending = 0;
-  const later = () => { if(!pending) pending = requestAnimationFrame(() => { pending = 0; resize(); }); };
-  addEventListener('resize', later);
-  new ResizeObserver(later).observe($('.wrap'));
-  document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else kick(); });
-  return {set(show){ if(wanted !== show){ wanted = show; later(); } }, saved};
-})();
-
 let es = null, hiddenByApp = false;
 // Android: the app tells the page when it goes out of sight, so mp3mkr can stop when nothing needs it
 window.appHidden = () => { hiddenByApp = true; if(es){ es.close(); es = null; } };
@@ -1458,7 +1220,6 @@ function connect(){
   es.addEventListener('log', e => logLine(JSON.parse(e.data)));
   es.addEventListener('logs', e => { $('#log').textContent = ''; (JSON.parse(e.data) || []).forEach(x => logLine(x, true)); });
   es.addEventListener('toast', e => toast(JSON.parse(e.data)));
-  es.addEventListener('saved', e => pile.saved(JSON.parse(e.data)));
   const me = es;
   es.onerror = () => { me.close(); if(es === me) es = null; if(stopped || hiddenByApp) return; set($('#heroKicker'), '<i class="dot bad"></i>Not running'); setTimeout(connect, 3000); };
 }

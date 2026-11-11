@@ -1,0 +1,939 @@
+//! Reading playlists (Apple Music, Spotify, YouTube Music), filling in song
+//! details (iTunes, Deezer) and finding each song on YouTube Music.
+
+use crate::net;
+use crate::state::*;
+use crate::text::*;
+use regex::Regex;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+const COVER_SIZE: &str = "1000x1000"; // source size; the file gets the size chosen in settings
+
+pub struct Fetched {
+    pub name: String,
+    pub cover: String,
+    pub warning: String,
+    pub tracks: Vec<Track>,
+}
+
+// ---------------------------------------------------------------- JSON helpers (keys like Go: any case)
+
+/// Field of an object, matching the key exactly or else ignoring case.
+pub fn get<'a>(v: &'a Value, key: &str) -> &'a Value {
+    static NULL: Value = Value::Null;
+    match v {
+        Value::Object(m) => m
+            .get(key)
+            .or_else(|| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
+            .unwrap_or(&NULL),
+        _ => &NULL,
+    }
+}
+pub fn path<'a>(v: &'a Value, keys: &[&str]) -> &'a Value {
+    keys.iter().fold(v, |v, k| get(v, k))
+}
+pub fn s(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        _ => String::new(),
+    }
+}
+pub fn n(v: &Value) -> i64 {
+    match v {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
+        _ => 0,
+    }
+}
+pub fn fl(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(0.0)
+}
+pub fn b(v: &Value) -> bool {
+    v.as_bool().unwrap_or(false)
+}
+pub fn arr(v: &Value) -> &[Value] {
+    match v {
+        Value::Array(a) => a,
+        _ => &[],
+    }
+}
+
+/// Every value under `key`, anywhere in the tree (keys in sorted order).
+pub fn find_key<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                if k == key {
+                    out.push(x);
+                } else {
+                    find_key(x, key, out);
+                }
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                find_key(x, key, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+
+// Streaming search: hands over the values under one key, one by one, and
+// skips the rest of a big JSON answer without building it in memory.
+struct Finder<'a> {
+    key: &'a str,
+    f: &'a mut dyn FnMut(Value) -> bool, // false: enough
+}
+impl<'de> serde::de::DeserializeSeed<'de> for Finder<'_> {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_any(self)
+    }
+}
+impl<'de> serde::de::Visitor<'de> for Finder<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<(), A::Error> {
+        let mut more = true;
+        while let Some(k) = m.next_key::<std::borrow::Cow<'de, str>>()? {
+            if more && k == self.key {
+                more = (self.f)(m.next_value::<Value>()?);
+            } else if more {
+                m.next_value_seed(Finder { key: self.key, f: &mut *self.f })?;
+            } else {
+                m.next_value::<serde::de::IgnoredAny>()?;
+            }
+        }
+        Ok(())
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut s: A) -> Result<(), A::Error> {
+        while s.next_element_seed(Finder { key: self.key, f: &mut *self.f })?.is_some() {}
+        Ok(())
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+}
+
+/// Calls f with each value under `key` in a JSON text, read as a stream.
+pub fn each_key(json: &[u8], key: &str, f: &mut dyn FnMut(Value) -> bool) -> Result<(), String> {
+    let mut d = serde_json::Deserializer::from_slice(json);
+    serde::de::DeserializeSeed::deserialize(Finder { key, f }, &mut d).map_err(|e| e.to_string())
+}
+
+/// The values under `key` anywhere in a JSON text (at most `limit`).
+pub fn find_key_stream(json: &[u8], key: &str, limit: usize) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    each_key(json, key, &mut |v| {
+        out.push(v);
+        out.len() < limit
+    })?;
+    Ok(out)
+}
+
+fn extract_script(page: &[u8], id: &str) -> Result<String, String> {
+    let page = String::from_utf8_lossy(page);
+    let re = Regex::new(&format!(r#"(?s)<script[^>]*id="{}"[^>]*>(.*?)</script>"#, regex::escape(id))).unwrap();
+    re.captures(&page).map(|c| c[1].to_string()).ok_or_else(|| format!("page format changed (no {id})"))
+}
+
+// ---------------------------------------------------------------- services
+
+pub fn detect_service(u: &str) -> &'static str {
+    let u = u.trim();
+    let Some((scheme, rest)) = u.split_once("://") else { return "" };
+    if scheme.is_empty() {
+        return "";
+    }
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("").to_lowercase();
+    let host = host.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_string();
+    if host.is_empty() {
+        ""
+    } else if host.ends_with("music.apple.com") || host.ends_with("itunes.apple.com") {
+        "apple"
+    } else if host.ends_with("spotify.com") {
+        "spotify"
+    } else if host.ends_with("youtube.com") || host == "youtu.be" {
+        "youtube"
+    } else {
+        ""
+    }
+}
+
+pub fn svc_name(s: &str) -> &str {
+    match s {
+        "apple" => "Apple Music",
+        "spotify" => "Spotify",
+        "youtube" => "YouTube Music",
+        o => o,
+    }
+}
+
+pub fn fetch_playlist(service: &str, url: &str) -> Result<Fetched, String> {
+    match service {
+        "apple" => fetch_apple(url),
+        "spotify" => fetch_spotify(url),
+        "youtube" => fetch_youtube(url),
+        _ => Err("unknown service".into()),
+    }
+}
+
+// --- Apple Music: public web page data + iTunes lookup API
+
+fn am_art(u: &str) -> String {
+    u.replace("{w}", "1000").replace("{h}", "1000").replace("{f}", "jpg").replace("{c}", "bb")
+}
+
+pub fn apple_storefront(u: &str) -> String {
+    let p = net::url_path(u);
+    let first = p.trim_matches('/').split('/').next().unwrap_or("");
+    if first.len() == 2 {
+        first.to_string()
+    } else {
+        "us".into()
+    }
+}
+
+static RE_SONGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([\d.,]+)\s+songs?").unwrap());
+
+fn fetch_apple(u: &str) -> Result<Fetched, String> {
+    let page = net::get(u, &[])?;
+    let js = extract_script(&page, "serialized-server-data")?;
+    drop(page);
+    let found = find_key_stream(js.as_bytes(), "sections", 1).map_err(|e| format!("apple page: {e}"))?;
+    drop(js);
+    let Some(sections) = found.first() else {
+        return Err("apple page: no data (is the playlist public?)".into());
+    };
+    let mut f = Fetched { name: String::new(), cover: String::new(), warning: String::new(), tracks: vec![] };
+    let mut expected = 0usize;
+    let mut seen = HashSet::new();
+    for sec in arr(sections) {
+        let items = arr(get(sec, "items"));
+        match s(get(sec, "itemKind")).as_str() {
+            "containerDetailHeaderLockup" => {
+                if let Some(it) = items.first() {
+                    f.name = s(get(it, "title"));
+                    f.cover = am_art(&s(path(it, &["artwork", "dictionary", "url"])));
+                }
+            }
+            "containerDetailTracklistFooterLockup" => {
+                if let Some(it) = items.first() {
+                    if let Some(m) = RE_SONGS.captures(&s(get(it, "description"))) {
+                        expected = m[1].replace([',', '.'], "").parse().unwrap_or(0);
+                    }
+                }
+            }
+            "trackLockup" => {
+                for it in items {
+                    let cd = get(it, "contentDescriptor");
+                    let id = s(path(cd, &["identifiers", "storeAdamID"]));
+                    let kind = s(get(cd, "kind"));
+                    if id.is_empty() || seen.contains(&id) || (!kind.is_empty() && kind != "song") {
+                        continue;
+                    }
+                    seen.insert(id.clone());
+                    let mut t = Track {
+                        id,
+                        title: s(get(it, "title")),
+                        artist: s(get(it, "artistName")),
+                        dur_ms: n(get(it, "duration")),
+                        explicit: b(get(it, "showExplicitBadge")),
+                        cover: am_art(&s(path(it, &["artwork", "dictionary", "url"]))),
+                        index: f.tracks.len(),
+                        ..Default::default()
+                    };
+                    if let Some(l) = arr(get(it, "tertiaryLinks")).first() {
+                        t.album = s(get(l, "title"));
+                    }
+                    f.tracks.push(t);
+                }
+            }
+            _ => {}
+        }
+    }
+    if f.name.is_empty() {
+        f.name = "Apple Music playlist".into();
+    }
+    if f.tracks.is_empty() {
+        return Err("no songs found (is the playlist public / shared?)".into());
+    }
+    if expected > f.tracks.len() {
+        f.warning = format!(
+            "Apple Music only shows {} of {} songs publicly; the rest cannot be synced.",
+            f.tracks.len(),
+            expected
+        );
+    }
+    Ok(f)
+}
+
+fn itunes_apply(r: &Value, t: &mut Track, overwrite_names: bool) {
+    if overwrite_names || t.title.is_empty() {
+        t.title = s(get(r, "trackName"));
+        t.artist = s(get(r, "artistName"));
+    }
+    t.album = s(get(r, "collectionName"));
+    t.album_artist = s(get(r, "collectionArtistName"));
+    if t.album_artist.is_empty() {
+        t.album_artist = s(get(r, "artistName"));
+    }
+    t.track_no = n(get(r, "trackNumber"));
+    t.track_count = n(get(r, "trackCount"));
+    t.disc_no = n(get(r, "discNumber"));
+    t.disc_count = n(get(r, "discCount"));
+    let date = s(get(r, "releaseDate"));
+    if date.len() >= 4 {
+        t.year = date[..4].to_string();
+    }
+    t.genre = s(get(r, "primaryGenreName"));
+    let art = s(get(r, "artworkUrl100"));
+    if !art.is_empty() {
+        t.cover = art.replacen("100x100bb", &format!("{COVER_SIZE}bb"), 1);
+    }
+    if s(get(r, "trackExplicitness")) == "explicit" {
+        t.explicit = true;
+    }
+    if t.dur_ms == 0 {
+        t.dur_ms = n(get(r, "trackTimeMillis"));
+    }
+}
+
+/// Spaces calls to a service evenly (rate limits).
+struct Tick {
+    next: Mutex<Instant>,
+    every: Duration,
+}
+impl Tick {
+    fn wait(&self) {
+        let at = {
+            let mut n = self.next.lock().unwrap();
+            let now = Instant::now();
+            let at = (*n).max(now);
+            *n = at + self.every;
+            at
+        };
+        let now = Instant::now();
+        if at > now {
+            std::thread::sleep(at - now);
+        }
+    }
+}
+
+// iTunes allows roughly 20 requests per minute
+static ITUNES_TICK: LazyLock<Tick> = LazyLock::new(|| Tick { next: Mutex::new(Instant::now()), every: Duration::from_millis(3100) });
+
+fn itunes_get(u: &str) -> Result<Vec<Value>, String> {
+    for attempt in 0..4u64 {
+        ITUNES_TICK.wait();
+        match net::get_status(u) {
+            Err(_) => std::thread::sleep(Duration::from_secs(3)),
+            Ok((code, _)) if code == 403 || code == 429 || code >= 500 => std::thread::sleep(Duration::from_secs(15 * (attempt + 1))),
+            Ok((_, body)) => {
+                let v: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+                return Ok(arr(get(&v, "results")).to_vec());
+            }
+        }
+    }
+    Err("iTunes API unavailable".into())
+}
+
+pub fn enrich_apple(ts: &mut [Track], storefront: &str) {
+    for chunk in ts.chunks_mut(150) {
+        let ids: Vec<&str> = chunk.iter().map(|t| t.id.as_str()).collect();
+        let res = match itunes_get(&format!(
+            "https://itunes.apple.com/lookup?entity=song&country={storefront}&id={}",
+            ids.join(",")
+        )) {
+            Ok(r) => r,
+            Err(e) => {
+                logf!("metadata lookup failed: {e}");
+                continue;
+            }
+        };
+        let mut by_id: HashMap<String, &Value> = HashMap::new();
+        for r in &res {
+            if s(get(r, "wrapperType")) == "track" {
+                by_id.insert(n(get(r, "trackId")).to_string(), r);
+            }
+        }
+        for t in chunk.iter_mut() {
+            if let Some(r) = by_id.get(&t.id) {
+                itunes_apply(r, t, false);
+            }
+        }
+    }
+}
+
+fn dur_points(d: f64, near: f64) -> f64 {
+    if d <= 3.0 {
+        1.5
+    } else if d <= near {
+        0.8
+    } else if d > 25.0 {
+        -1.5
+    } else {
+        0.0
+    }
+}
+
+/// Album, track number, year, genre and cover for songs from Spotify or
+/// YouTube, from the public iTunes search.
+pub fn enrich_search(t: &mut Track, from_youtube: bool) {
+    let q = format!("{} {}", first_artist(&t.artist), core_title(&t.title));
+    let res = match itunes_get(&format!(
+        "https://itunes.apple.com/search?entity=song&limit=15&country=us&term={}",
+        net::query_escape(&q)
+    )) {
+        Ok(r) if !r.is_empty() => r,
+        _ => return,
+    };
+    let (mut best, mut best_score) = (None, 0.0);
+    for (i, r) in res.iter().enumerate() {
+        if s(get(r, "kind")) != "song" {
+            continue;
+        }
+        let mut sc = 2.0 * similarity(&t.title, &s(get(r, "trackName"))) + 1.5 * artist_match(&t.artist, &s(get(r, "artistName")));
+        let ms = n(get(r, "trackTimeMillis"));
+        if t.dur_ms > 0 && ms > 0 {
+            sc += dur_points((t.dur_ms - ms).abs() as f64 / 1000.0, 8.0);
+        }
+        let expl = s(get(r, "trackExplicitness")) == "explicit";
+        if t.explicit == expl {
+            sc += 0.3;
+        }
+        if expl {
+            sc += 0.1;
+        }
+        if s(get(r, "collectionName")).to_lowercase().contains("karaoke") || s(get(r, "artistName")).to_lowercase().contains("karaoke") {
+            sc -= 3.0;
+        }
+        if sc > best_score {
+            best = Some(i);
+            best_score = sc;
+        }
+    }
+    if let Some(i) = best {
+        if best_score >= 3.4 {
+            itunes_apply(&res[i], t, from_youtube);
+        }
+    }
+}
+
+// --- Deezer: fast public metadata API (no key)
+
+static DEEZER_TICK: LazyLock<Tick> = LazyLock::new(|| Tick { next: Mutex::new(Instant::now()), every: Duration::from_millis(110) });
+static DZ_ALBUMS: LazyLock<Mutex<HashMap<i64, Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn deezer_get(p: &str) -> Result<Value, String> {
+    DEEZER_TICK.wait();
+    let b = net::get(&format!("https://api.deezer.com{p}"), &[])?;
+    let v: Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+    let err = get(&v, "error");
+    if !err.is_null() {
+        return Err(format!("deezer: {}", s(get(err, "message"))));
+    }
+    Ok(v)
+}
+
+fn deezer_album(id: i64) -> Value {
+    if let Some(a) = DZ_ALBUMS.lock().unwrap().get(&id) {
+        return a.clone();
+    }
+    let a = deezer_get(&format!("/album/{id}")).unwrap_or(Value::Null);
+    let mut m = DZ_ALBUMS.lock().unwrap();
+    if m.len() > 2000 {
+        m.clear();
+    }
+    m.insert(id, a.clone());
+    a
+}
+
+pub fn enrich_deezer(t: &mut Track, from_youtube: bool) -> bool {
+    let mut titles = vec![core_title(&t.title)];
+    let st = strip_parens(&titles[0]);
+    if st != titles[0] && !st.is_empty() {
+        titles.push(st);
+    }
+    for title in titles {
+        let q = format!("{} {}", first_artist(&t.artist), title);
+        if let Ok(res) = deezer_get(&format!("/search?limit=15&q={}", net::query_escape(&q))) {
+            let data = arr(get(&res, "data"));
+            if !data.is_empty() && pick_deezer(t, data, from_youtube) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn pick_deezer(t: &mut Track, cands: &[Value], from_youtube: bool) -> bool {
+    let (mut best, mut best_score) = (None, 0.0);
+    for (i, r) in cands.iter().enumerate() {
+        let title = s(get(r, "title"));
+        let sim = similarity(&t.title, &title).max(similarity(&strip_parens(&t.title), &strip_parens(&title)));
+        let artist = s(path(r, &["artist", "name"]));
+        let mut sc = 2.0 * sim + 1.5 * artist_match(&t.artist, &artist);
+        let dur = n(get(r, "duration"));
+        if t.dur_ms > 0 && dur > 0 {
+            sc += dur_points((t.dur_ms as f64 / 1000.0 - dur as f64).abs(), 8.0);
+        }
+        let expl = b(get(r, "explicit_lyrics"));
+        if t.explicit == expl {
+            sc += 0.3;
+        }
+        if expl {
+            sc += 0.1;
+        }
+        if contains_word(&format!("{} {}", s(path(r, &["album", "title"])), artist).to_lowercase(), "karaoke") {
+            sc -= 3.0;
+        }
+        if sc > best_score {
+            best = Some(i);
+            best_score = sc;
+        }
+    }
+    let Some(i) = best else { return false };
+    if best_score < 3.4 {
+        return false;
+    }
+    let mut tr = cands[i].clone();
+    if let Ok(full) = deezer_get(&format!("/track/{}", n(get(&tr, "id")))) {
+        if n(get(&full, "id")) != 0 {
+            tr = full;
+        }
+    }
+    let al = deezer_album(n(path(&tr, &["album", "id"])));
+    if from_youtube || t.title.is_empty() {
+        t.title = s(get(&tr, "title"));
+        t.artist = s(path(&tr, &["artist", "name"]));
+        let contrib = arr(get(&tr, "contributors"));
+        if contrib.len() > 1 {
+            t.artist = contrib.iter().map(|c| s(get(c, "name"))).collect::<Vec<_>>().join(", ");
+        }
+    }
+    t.album = s(path(&tr, &["album", "title"]));
+    t.album_artist = s(path(&al, &["artist", "name"]));
+    if t.album_artist.is_empty() {
+        t.album_artist = s(path(&tr, &["artist", "name"]));
+    }
+    t.track_no = n(get(&tr, "track_position"));
+    t.track_count = n(get(&al, "nb_tracks"));
+    t.disc_no = n(get(&tr, "disk_number"));
+    let mut date = s(get(&tr, "release_date"));
+    if date.is_empty() {
+        date = s(get(&al, "release_date"));
+    }
+    if date.len() >= 4 {
+        t.year = date[..4].to_string();
+    }
+    if let Some(g) = arr(path(&al, &["genres", "data"])).first() {
+        t.genre = s(get(g, "name"));
+    }
+    let cover = s(path(&tr, &["album", "cover_big"]));
+    if !cover.is_empty() {
+        t.cover = cover;
+    }
+    if b(get(&tr, "explicit_lyrics")) {
+        t.explicit = true;
+    }
+    if t.dur_ms == 0 {
+        t.dur_ms = n(get(&tr, "duration")) * 1000;
+    }
+    true
+}
+
+// --- Spotify: public embed page
+
+fn fetch_spotify(u: &str) -> Result<Fetched, String> {
+    let p = net::url_path(u);
+    let parts: Vec<&str> = p.trim_matches('/').split('/').collect();
+    let (mut kind, mut id) = ("", "");
+    for i in 0..parts.len().saturating_sub(1) {
+        if parts[i] == "playlist" || parts[i] == "album" {
+            kind = parts[i];
+            id = parts[i + 1];
+        }
+    }
+    if id.is_empty() {
+        return Err("not a Spotify playlist or album link".into());
+    }
+    let page = net::get(&format!("https://open.spotify.com/embed/{kind}/{id}"), &[])?;
+    let js = extract_script(&page, "__NEXT_DATA__")?;
+    let d: Value = serde_json::from_str(&js).map_err(|e| format!("spotify page: {e}"))?;
+    let e = path(&d, &["props", "pageProps", "state", "data", "entity"]);
+    let mut f = Fetched { name: s(get(e, "name")), cover: String::new(), warning: String::new(), tracks: vec![] };
+    if let Some(src) = arr(path(e, &["coverArt", "sources"])).first() {
+        f.cover = s(get(src, "url"));
+    }
+    let mut seen = HashSet::new();
+    for t in arr(get(e, "trackList")) {
+        let uri = s(get(t, "uri"));
+        let Some(tid) = uri.strip_prefix("spotify:track:") else { continue };
+        if tid.is_empty() || !seen.insert(tid.to_string()) {
+            continue;
+        }
+        f.tracks.push(Track {
+            id: tid.to_string(),
+            title: s(get(t, "title")),
+            artist: s(get(t, "subtitle")).replace('\u{a0}', " "),
+            dur_ms: n(get(t, "duration")),
+            explicit: b(get(t, "isExplicit")),
+            cover: f.cover.clone(),
+            index: f.tracks.len(),
+            ..Default::default()
+        });
+    }
+    if f.tracks.is_empty() {
+        return Err("no songs found (is the playlist public?)".into());
+    }
+    if f.tracks.len() >= 100 && kind == "playlist" {
+        f.warning = "Spotify only shares the first 100 songs of a playlist publicly; songs after that are not synced.".into();
+    }
+    Ok(f)
+}
+
+// --- YouTube / YouTube Music: yt-dlp flat playlist
+
+fn fetch_youtube(u: &str) -> Result<Fetched, String> {
+    crate::tools::wait()?;
+    let mut args: Vec<String> = crate::tools::ytdlp_pre();
+    args.extend(["--flat-playlist", "-J", "--no-warnings", "--", u].map(String::from));
+    let out = crate::tools::run_tool(&crate::tools::ytdlp(), &args).map_err(|e| format!("yt-dlp: {e}"))?;
+    let d: Value = serde_json::from_slice(&out).map_err(|e| format!("yt-dlp output: {e}"))?;
+    let mut f = Fetched { name: s(get(&d, "title")), cover: String::new(), warning: String::new(), tracks: vec![] };
+    if let Some(t) = arr(get(&d, "thumbnails")).last() {
+        f.cover = yt_cover(&s(get(t, "url")));
+    }
+    let mut seen = HashSet::new();
+    for e in arr(get(&d, "entries")) {
+        let id = s(get(e, "id"));
+        let title0 = s(get(e, "title"));
+        if id.is_empty() || seen.contains(&id) || title0 == "[Deleted video]" || title0 == "[Private video]" {
+            continue;
+        }
+        seen.insert(id.clone());
+        let mut artist = s(get(e, "channel"));
+        if artist.is_empty() {
+            artist = s(get(e, "uploader"));
+        }
+        let mut title = title0;
+        if let Some(a) = artist.strip_suffix(" - Topic") {
+            artist = a.to_string();
+        } else if let Some((a, t)) = cut_dash(&title) {
+            artist = a;
+            title = t;
+        }
+        let cover = format!("https://i.ytimg.com/vi/{id}/hq720.jpg");
+        if f.cover.is_empty() {
+            f.cover = cover.clone();
+        }
+        f.tracks.push(Track {
+            id: id.clone(),
+            ytid: id,
+            title: clean_video_title(&title),
+            artist,
+            dur_ms: (fl(get(e, "duration")) * 1000.0) as i64,
+            index: f.tracks.len(),
+            cover,
+            ..Default::default()
+        });
+    }
+    if f.tracks.is_empty() {
+        return Err("no videos found in playlist".into());
+    }
+    if f.cover.ends_with("/hq720.jpg") && !net::exists(&f.cover) {
+        f.cover = format!("{}mqdefault.jpg", f.cover.trim_end_matches("hq720.jpg"));
+    }
+    Ok(f)
+}
+
+static RE_YT_THUMB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^https://i\d?\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/").unwrap());
+
+/// YouTube's 4:3 preview images have black bars; the widescreen one crops cleanly.
+pub fn yt_cover(u: &str) -> String {
+    match RE_YT_THUMB.captures(u) {
+        Some(m) => format!("https://i.ytimg.com/vi/{}/hq720.jpg", &m[1]),
+        None => u.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------- YouTube Music search & matching
+
+#[derive(Clone, Default, Debug)]
+pub struct YtResult {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub dur: i64,
+    pub explicit: bool,
+    pub video: bool,
+}
+
+pub const YTM_SONGS: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+pub const YTM_VIDEOS: &str = "EgWKAQIQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+
+pub fn ytm_search(q: &str, params: &str) -> Result<Vec<YtResult>, String> {
+    let body = serde_json::json!({
+        "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241106.01.00", "hl": "en", "gl": "US"}},
+        "query": q,
+        "params": net::query_unescape(params),
+    })
+    .to_string();
+    let mut out = Vec::new();
+    let mut err = String::new();
+    for _ in 0..3 {
+        match net::post_json(
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+            &body,
+            &[("Origin", "https://music.youtube.com")],
+        ) {
+            Err(e) => {
+                err = e;
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Ok((200, b)) => {
+                out = b;
+                err.clear();
+                break;
+            }
+            Ok((code, _)) => {
+                err = format!("YouTube Music search HTTP {code}");
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        }
+    }
+    if !err.is_empty() {
+        return Err(err);
+    }
+    let mut res = Vec::new();
+    each_key(&out, "musicResponsiveListItemRenderer", &mut |m| {
+        if let Some(r) = ytm_item(&m, params) {
+            res.push(r);
+        }
+        res.len() < 60
+    })?;
+    Ok(res)
+}
+
+/// One search result (a song or video row).
+fn ytm_item(m: &Value, params: &str) -> Option<YtResult> {
+    if !m.is_object() {
+        return None;
+    }
+    let mut cols = Vec::new();
+    for c in arr(get(m, "flexColumns")) {
+        let mut runs = Vec::new();
+        find_key(c, "runs", &mut runs);
+        let mut sb = String::new();
+        if let Some(r) = runs.first() {
+            for run in arr(r) {
+                sb.push_str(&s(get(run, "text")));
+            }
+        }
+        cols.push(sb);
+    }
+    if cols.len() < 2 {
+        return None;
+    }
+    let mut r = YtResult { title: cols[0].clone(), ..Default::default() };
+    r.id = s(path(m, &["playlistItemData", "videoId"]));
+    if r.id.is_empty() {
+        let mut v = Vec::new();
+        find_key(m, "videoId", &mut v);
+        if let Some(x) = v.first() {
+            r.id = s(x);
+        }
+    }
+    if r.id.is_empty() {
+        return None;
+    }
+    let mut meta: Vec<String> = Vec::new();
+    for p in cols[1].split(" • ") {
+        let p = p.trim();
+        match p {
+            "Song" => continue,
+            "Video" => {
+                r.video = true;
+                continue;
+            }
+            _ => meta.push(p.to_string()),
+        }
+    }
+    if !meta.is_empty() {
+        r.artist = meta[0].clone();
+        let d = parse_dur(meta.last().unwrap());
+        if d > 0 {
+            r.dur = d;
+            meta.pop();
+        }
+        if meta.len() > 1 && !meta.last().unwrap().contains("views") {
+            r.album = meta.last().unwrap().clone();
+        }
+    }
+    r.explicit = get(m, "badges").to_string().contains("MUSIC_EXPLICIT_BADGE");
+    if params == YTM_VIDEOS {
+        r.video = true;
+    }
+    Some(r)
+}
+
+const BAD_WORDS: [&str; 20] = [
+    "clean", "radio edit", "censored", "instrumental", "karaoke", "cover", "remix", "live", "sped up", "slowed", "nightcore", "8d",
+    "reverb", "acoustic", "extended", "edit", "a cappella", "acapella", "bass boosted", "tribute",
+];
+
+pub fn score_result(t: &Track, r: &YtResult, clean: bool) -> f64 {
+    let mut best = score_one(t, r, clean);
+    // video titles are often "Artist - Title" (or the other way round) from an
+    // uploader whose channel name is not the artist
+    if r.video {
+        if let Some((a, ti)) = cut_dash(&r.title) {
+            let ti = clean_video_title(&ti);
+            for (artist, title) in [(a.clone(), ti.clone()), (ti.clone(), clean_video_title(&a))] {
+                let v = YtResult { artist, title, ..r.clone() };
+                best = best.max(score_one(t, &v, clean));
+            }
+        }
+    }
+    best
+}
+
+fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
+    let mut sim = similarity(&t.title, &r.title);
+    // "Lose Yourself (From "8 Mile")" is the same song as "Lose Yourself"
+    let (a, b) = (strip_parens(&t.title), strip_parens(&r.title));
+    if !a.is_empty() && !b.is_empty() {
+        sim = sim.max(0.9 * similarity(&a, &b));
+    }
+    let mut s = 2.0 * sim + 1.5 * artist_match(&t.artist, &r.artist);
+    if sim < 0.5 {
+        s -= 2.0; // a different song by the same artist with a similar length
+    }
+    if t.dur_ms > 0 && r.dur > 0 {
+        let d = (t.dur_ms as f64 / 1000.0 - r.dur as f64).abs();
+        s += if d <= 3.0 {
+            1.5
+        } else if d <= 7.0 {
+            0.9
+        } else if d <= 15.0 {
+            0.2
+        } else if d <= 30.0 {
+            -0.5
+        } else {
+            -2.0
+        };
+    }
+    // never a censored version when an explicit one exists (unless clean versions are wanted)
+    if clean && r.explicit {
+        s -= 0.8;
+    } else if clean && t.explicit {
+        s += 0.6;
+    } else if r.explicit {
+        s += 0.6;
+    } else if t.explicit {
+        s -= 0.8;
+    }
+    let lt = format!("{} {}", t.title, t.album).to_lowercase();
+    let lr = r.title.to_lowercase();
+    for w in BAD_WORDS {
+        if clean && (w == "clean" || w == "censored" || w == "radio edit") {
+            continue;
+        }
+        if contains_word(&lr, w) && !contains_word(&lt, w) {
+            s -= 1.5;
+        }
+    }
+    if r.video {
+        s -= 0.4;
+    }
+    s
+}
+
+pub fn match_youtube(t: &Track) -> Result<YtResult, String> {
+    let clean = cur().clean;
+    let q = format!("{} {}", first_artist(&t.artist), core_title(&t.title));
+    let mut best = (YtResult::default(), -99.0);
+    fn try_q(t: &Track, clean: bool, q: &str, params: &str, best: &mut (YtResult, f64)) -> Result<(), String> {
+        for r in ytm_search(q, params)? {
+            let sc = score_result(t, &r, clean);
+            if sc > best.1 {
+                *best = (r, sc);
+            }
+        }
+        Ok(())
+    }
+    try_q(t, clean, &q, YTM_SONGS, &mut best)?;
+    // the top results can miss the right version (e.g. only the short edit of a
+    // 6-minute original); naming the album usually brings it up
+    let alb = album_hint(&t.album, &t.title);
+    if best.1 < 3.5 && !alb.is_empty() {
+        let _ = try_q(t, clean, &format!("{q} {alb}"), YTM_SONGS, &mut best);
+    }
+    if best.1 < 3.5 {
+        let _ = try_q(t, clean, &q, YTM_VIDEOS, &mut best);
+    }
+    if best.0.id.is_empty() || best.1 < 1.5 {
+        return Err("no matching song found on YouTube".into());
+    }
+    Ok(best.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn services() {
+        assert_eq!(detect_service("https://music.apple.com/at/playlist/x/pl.u-1"), "apple");
+        assert_eq!(detect_service("https://open.spotify.com/playlist/37i9"), "spotify");
+        assert_eq!(detect_service("https://music.youtube.com/playlist?list=PL1"), "youtube");
+        assert_eq!(detect_service("https://youtu.be/abc"), "youtube");
+        assert_eq!(detect_service("hello"), "");
+        assert_eq!(apple_storefront("https://music.apple.com/at/playlist/x"), "at");
+        assert_eq!(apple_storefront("https://music.apple.com/playlist/x"), "us");
+    }
+
+    #[test]
+    fn score_prefers_explicit_original() {
+        let t = Track { title: "Lose Yourself".into(), artist: "Eminem".into(), dur_ms: 326_000, explicit: true, ..Default::default() };
+        let orig = YtResult { id: "a".into(), title: "Lose Yourself".into(), artist: "Eminem".into(), dur: 327, explicit: true, ..Default::default() };
+        let cleanv = YtResult { explicit: false, ..orig.clone() };
+        let live = YtResult { title: "Lose Yourself (Live)".into(), ..orig.clone() };
+        let other = YtResult { title: "Without Me".into(), ..orig.clone() };
+        let so = score_result(&t, &orig, false);
+        assert!(so > score_result(&t, &cleanv, false));
+        assert!(so > score_result(&t, &live, false));
+        assert!(so > score_result(&t, &other, false));
+        // asked for clean versions: the clean one wins
+        assert!(score_result(&t, &cleanv, true) > score_result(&t, &orig, true));
+    }
+
+    #[test]
+    fn yt_thumbnails() {
+        assert_eq!(yt_cover("https://i.ytimg.com/vi/CvBfHwUxHIk/hqdefault.jpg"), "https://i.ytimg.com/vi/CvBfHwUxHIk/hq720.jpg");
+        assert_eq!(yt_cover("https://lh3.googleusercontent.com/x"), "https://lh3.googleusercontent.com/x");
+    }
+}

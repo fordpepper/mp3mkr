@@ -30,15 +30,24 @@ if [ "$1" = "--refresh" ] || [ ! -f "$A/yt-dlp" ]; then
 fi
 tag=$(cat "$A/yt-dlp.tag")
 
-# 2. native files: the Go program and the helpers, all as lib*.so so Android
+# 2. native files: the mp3mkr program (Rust) and the helpers, all as lib*.so so Android
 #    unpacks them somewhere they may run from
 # MP3MKR_ABIS picks the processor types (x86_64 is for the emulator)
 rm -rf "$B"; mkdir -p "$B/gen" "$B/classes" "$B/dex"
 for abi in ${MP3MKR_ABIS:-arm64-v8a}; do
   L=$B/apk/lib/$abi; mkdir -p "$L"
-  case $abi in arm64-v8a) GA=arm64 ;; x86_64) GA=amd64 ;; *) echo "unsupported ABI $abi"; exit 1 ;; esac
-  echo "building the mp3mkr program for Android ($abi)…" # static Linux build: runs on Android as is
-  CGO_ENABLED=0 GOOS=linux GOARCH=$GA go build -tags android_app -trimpath -ldflags="-s -w -X main.androidYtdlpTag=$tag -X main.version=${MP3MKR_VERSION:-dev}" -o "$L/libmp3mkr.so" .
+  case $abi in arm64-v8a) RT=aarch64-linux-android ;; x86_64) RT=x86_64-linux-android ;; *) echo "unsupported ABI $abi"; exit 1 ;; esac
+  echo "building the mp3mkr program for Android ($abi)…"
+  # built against Android's own C library: Android's security filter for apps
+  # only allows the system calls it uses (a musl build is killed on x86)
+  NDK=${ANDROID_NDK:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)}
+  [ -d "$NDK" ] || { echo "Android NDK missing: sdkmanager \"ndk;27.2.12479018\""; exit 1; }
+  TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+  U=$(echo "$RT" | tr 'a-z-' 'A-Z_'); u=$(echo "$RT" | tr '-' '_')
+  env PATH="$HOME/.cargo/bin:$PATH" MP3MKR_ANDROID_YTDLP_TAG="$tag" MP3MKR_VERSION="${MP3MKR_VERSION:-dev}" \
+    "CARGO_TARGET_${U}_LINKER=$TC/${RT}26-clang" "CC_$u=$TC/${RT}26-clang" "AR_$u=$TC/llvm-ar" \
+    cargo build -q --release --bin mp3mkr --target $RT
+  cp "target/$RT/release/mp3mkr" "$L/libmp3mkr.so"
   for m in library ffmpeg; do unzip -q -o -j "$A/$m-$YDA.aar" "jni/$abi/*" -d "$L"; done
   # repack Python and ffmpeg with xz (a third smaller than the zips they come in)
   for m in python ffmpeg; do

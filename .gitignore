@@ -13,3 +13,4 @@ assets/android/
 *.jks
 *.log
 /mp3mkr
+/target
