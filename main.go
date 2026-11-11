@@ -3,10 +3,10 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -15,6 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/ulikunitz/xz"
 	"html"
 	"io"
 	"io/fs"
@@ -2588,7 +2589,7 @@ func (r *syncRun) finish(j encJob) {
 		cov = fmt.Sprintf("cover %dpx", cur().coverPx())
 	}
 	logf("  + %s → %s (%s%s)", name, file, cov, size)
-	hub.send("saved", pileSong{P: r.p.ID, File: file, Title: t.Title, Artist: t.Artist})
+	hub.send("saved", pileSong{P: r.p.ID, File: file, Title: t.Title, Artist: t.Artist, Key: albumKey(t.Album, t.AlbumArtist, t.Artist, t.Title)})
 }
 
 func uniqueName(base string, used map[string]bool) string {
@@ -3168,7 +3169,7 @@ func fetchFFmpeg(dest string) error {
 		return moveFound(tmp, "ffmpeg", dest)
 	case "windows/amd64", "windows/arm64":
 		archive := filepath.Join(tmp, "ff.zip")
-		if err := download("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip", archive, "ffmpeg"); err != nil {
+		if err := download("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip", archive, "ffmpeg"); err != nil {
 			return err
 		}
 		setToolStatus("Unpacking ffmpeg…")
@@ -3301,7 +3302,7 @@ func setupBundle() error {
 	bundledTag := strings.TrimSpace(string(tagB))
 	// version = hash of the embedded files, so a new build re-extracts
 	h := sha256.New()
-	for _, n := range []string{"yt-dlp.zip", "ffmpeg.gz", "deno.zip"} {
+	for _, n := range []string{"tools.tar.xz"} {
 		st, err := fs.Stat(bundleFS, bundleDir+"/"+n)
 		if err != nil {
 			return err
@@ -3318,15 +3319,11 @@ func setupBundle() error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		if err := extractEmbeddedZip("yt-dlp.zip", filepath.Join(dir, "yt-dlp")); err != nil {
-			return fmt.Errorf("yt-dlp: %v", err)
+		t0 := time.Now()
+		if err := extractEmbeddedTarXz("tools.tar.xz", dir); err != nil {
+			return err
 		}
-		if err := extractEmbeddedZip("deno.zip", dir); err != nil {
-			return fmt.Errorf("deno: %v", err)
-		}
-		if err := extractEmbeddedGz("ffmpeg.gz", filepath.Join(dir, exe("ffmpeg"))); err != nil {
-			return fmt.Errorf("ffmpeg: %v", err)
-		}
+		logf("unpacked the built-in tools in %s", time.Since(t0).Round(100*time.Millisecond))
 		os.WriteFile(filepath.Join(dir, ".complete"), []byte(bundledTag), 0o644)
 		// clean up older bundles and tools downloaded by earlier versions
 		old, _ := filepath.Glob(filepath.Join(binDir, "bundle-*"))
@@ -3355,44 +3352,62 @@ func setupBundle() error {
 	return nil
 }
 
-func extractEmbeddedZip(name, dest string) error {
+// extractEmbeddedTarXz unpacks the built-in tools (yt-dlp folder, ffmpeg,
+// deno), packed with xz because it is the smallest.
+func extractEmbeddedTarXz(name, dest string) error {
 	f, err := bundleFS.Open(bundleDir + "/" + name)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	tmp, err := os.CreateTemp(binDir, name+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := io.Copy(tmp, f); err != nil {
-		tmp.Close()
-		return err
-	}
-	tmp.Close()
-	return unzipAll(tmp.Name(), dest)
+	return extractTarXz(f, dest)
 }
 
-func extractEmbeddedGz(name, dest string) error {
-	f, err := bundleFS.Open(bundleDir + "/" + name)
+// extractTarXz unpacks a .tar.xz into dest (files, folders and links that
+// stay inside dest).
+func extractTarXz(f io.Reader, dest string) error {
+	xr, err := xz.NewReader(bufio.NewReaderSize(f, 1<<20))
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	zr, err := gzip.NewReader(f)
-	if err != nil {
-		return err
+	tr := tar.NewReader(xr)
+	root, _ := filepath.Abs(dest)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		p := filepath.Join(root, filepath.FromSlash(h.Name))
+		if p != root && !strings.HasPrefix(p, root+string(filepath.Separator)) {
+			return fmt.Errorf("bad path in archive: %s", h.Name)
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			os.MkdirAll(p, 0o755)
+		case tar.TypeSymlink:
+			if t := filepath.Join(filepath.Dir(p), h.Linkname); !strings.HasPrefix(t, root+string(filepath.Separator)) {
+				return fmt.Errorf("bad link in archive: %s", h.Name)
+			}
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.Symlink(h.Linkname, p)
+		case tar.TypeReg:
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			out, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(h.Mode)&0o777|0o600)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, tr); err != nil {
+				out.Close()
+				return err
+			}
+			if err := out.Close(); err != nil {
+				return err
+			}
+		}
 	}
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, zr); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 // newerYtdlp checks once a day for a yt-dlp release newer than the built-in

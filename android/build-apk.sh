@@ -40,6 +40,13 @@ for abi in ${MP3MKR_ABIS:-arm64-v8a}; do
   echo "building the mp3mkr program for Android ($abi)…" # static Linux build: runs on Android as is
   CGO_ENABLED=0 GOOS=linux GOARCH=$GA go build -tags android_app -trimpath -ldflags="-s -w -X main.androidYtdlpTag=$tag -X main.version=${MP3MKR_VERSION:-dev}" -o "$L/libmp3mkr.so" .
   for m in library ffmpeg; do unzip -q -o -j "$A/$m-$YDA.aar" "jni/$abi/*" -d "$L"; done
+  # repack Python and ffmpeg with xz (a third smaller than the zips they come in)
+  for m in python ffmpeg; do
+    z="$(cd "$L" && pwd)/lib$m.zip.so"; [ -f "$z" ] || continue
+    p=$(mktemp -d); (cd "$p" && unzip -q "$z")
+    tar -C "$p" --owner=0 --group=0 -cf - . | xz -9e -T0 > "$L/lib$m.txz.so" && rm -f "$z"
+    rm -rf "$p"
+  done
   rm -f "$L/libffprobe.so"
   cp "$A/yt-dlp" "$L/libytdlp.so"
 done

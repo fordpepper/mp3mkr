@@ -187,6 +187,12 @@ body.solo .hero h1{font-size:30px}
 /* drawer */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.36);opacity:0;pointer-events:none;transition:opacity .35s;z-index:40;will-change:opacity}
 .scrim.on{opacity:1;pointer-events:auto}
+/* the song list: no dark layer on wide screens; the page moves aside instead */
+@media (min-width:621px){ .scrim{background:transparent} }
+.wrap{transition:transform .45s var(--ease)}
+body.aside .wrap{transform:translateX(var(--aside,0))}
+/* one picture per playlist: the cards. The top card and the song list show none. */
+#heroArt,#dArt{display:none!important}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:41;transform:translateX(105%);transition:transform .45s var(--ease),visibility 0s .45s;visibility:hidden;display:flex;flex-direction:column;will-change:transform;box-shadow:-20px 0 60px rgba(0,0,0,.15)}
 .drawer.on{transform:none;visibility:visible;transition:transform .45s var(--ease)}
 .drawer .grab{display:none}
@@ -239,8 +245,6 @@ body.solo .hero h1{font-size:30px}
 /* the pile of saved songs */
 #pile{position:fixed;left:0;bottom:0;width:100%;z-index:1;touch-action:manipulation;display:block}
 #pile[hidden]{display:none}
-#pileTip{position:fixed;z-index:30;transform:translate(-50%,-100%);max-width:min(320px,80vw);padding:6px 10px;border-radius:8px;background:var(--text);color:var(--bg);font-size:12px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .15s}
-#pileTip.on{opacity:1}
 /* dialogs */
 dialog{margin:auto;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);padding:22px;width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.28)}
 dialog[open]{animation:dlgIn .35s var(--spring)}
@@ -365,8 +369,10 @@ body.locked{overflow:hidden}
 .folders:empty::before{content:"No playlists yet.";color:var(--mute);font-size:13px}
 .fold{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--sunken)}
 .fold .fi{flex:1;min-width:0;display:flex;flex-direction:column}
-.fold .fi b{font-size:13.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fold .fi span{font-size:12px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.fold .fi b{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold .fp{display:flex;align-items:center;gap:5px;margin-top:3px;color:var(--mute);min-width:0}
+.fold .fp svg{width:13px;height:13px;flex:none}
+.fold .fp span{font:11.5px "Geist Mono",ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;min-width:0}
 .fold .btn{height:32px;padding:0 12px;font-size:12.5px}
 .fold .own{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--mute)}
 .fold .own .sw{transform:scale(.85)}
@@ -533,7 +539,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="row"><button class="btn" id="byeNo">Cancel</button><button class="btn solid" id="byeYes">Quit</button></div>
 </dialog>
 <div class="dropzone" id="drop">Drop the playlist link</div>
-<canvas id="pile" aria-hidden="true" hidden></canvas><div id="pileTip"></div>
+<canvas id="pile" aria-hidden="true" hidden></canvas>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -792,12 +798,24 @@ function openDrawer(id){
   drawerId = id; drawerSig = ''; drawerFresh = true;
   const d = $('#drawer'); d.style.transform = ''; d.classList.add('on'); $('#scrim').classList.add('on'); $('#scrim').style.opacity = '';
   document.body.classList.add('locked');
+  makeRoom();
   renderDrawerHead(); loadTracks();
 }
+// move the page left so the song list covers as little text as possible
+function makeRoom(){
+  const wrap = $('.wrap'), r = wrap.getBoundingClientRect(), dw = $('#drawer').getBoundingClientRect().width;
+  if(innerWidth <= 620 || !drawerId){ document.body.classList.remove('aside'); return; }
+  const cur = parseFloat(getComputedStyle(document.body).getPropertyValue('--aside')) || 0;
+  const left = r.left - cur, right = r.right - cur, pad = parseFloat(getComputedStyle(wrap).paddingRight) || 0;
+  const need = right - pad - (innerWidth - dw - 20), room = left - 8;
+  document.body.style.setProperty('--aside', -Math.max(0, Math.min(need, room)) + 'px');
+  document.body.classList.add('aside');
+}
+addEventListener('resize', () => { if(drawerId) makeRoom(); });
 function closeDrawer(){
   drawerId = null; const d = $('#drawer');
   d.classList.remove('on', 'drag'); d.style.transform = ''; $('#scrim').classList.remove('on'); $('#scrim').style.opacity = '';
-  document.body.classList.remove('locked');
+  document.body.classList.remove('locked', 'aside');
 }
 // on phones the song list is a sheet: drag it down to close
 (function(){
@@ -1063,7 +1081,7 @@ function renderFolders(){
   set($('#folders'), (S.playlists || []).map(p => {
     const own = p.dir !== '.', busy = p.state === 'moving';
     const where = busy ? (p.progress || 'Moving…') : tilde(fullPath(p));
-    return `<div class="fold${p.state ? ' busy' : ''}" data-id="${esc(p.id)}"><div class="fi"><b>${esc(p.name)}</b><span>\u200e${esc(where)}\u200e</span></div>`
+    return `<div class="fold${p.state ? ' busy' : ''}" data-id="${esc(p.id)}"><div class="fi"><b>${esc(p.name)}</b><div class="fp">${icon('folder')}<span>\u200e${esc(where)}\u200e</span></div></div>`
       + `<button class="btn" type="button" data-mv>Change</button>`
       + `<label class="own"><button class="sw${own ? ' on' : ''}" type="button" role="switch" aria-checked="${own}" data-own></button>Own folder</label></div>`;
   }).join(''));
@@ -1170,202 +1188,255 @@ $('#dlgPath').addEventListener('keydown', e => { if(e.key === 'Enter') browse($(
 $('#dlgCancel').onclick = () => closeDlg($('#dlg'));
 $('#dlgOk').onclick = () => { if(dlgResolve){ dlgResolve($('#dlgPath').value); dlgResolve = null; } closeDlg($('#dlg')); };
 
-// ---------- the pile: saved songs fill the empty space at the bottom
-// Discs with the song covers fall in as songs are saved; the oldest drop out
-// through the floor so the pile never grows into the page. Plain 2D physics
-// on one canvas: a grid finds neighbours, resting discs sleep, and the
-// animation stops completely once everything rests.
+// ---------- the pile: covers of saved songs fill the empty space at the bottom
+// Rounded squares fall in as songs are saved and tumble onto each other; the
+// oldest drop out through the floor, so the pile never grows into the page.
+// Rigid-body physics after Box2D-Lite (Erin Catto): box contacts by clipping,
+// impulses carried over between frames, so stacks stand still. The animation
+// stops completely once everything rests.
 const pile = (() => {
-  const cv = $('#pile'), ctx = cv.getContext('2d'), tip = $('#pileTip');
-  const G = 2400, BOUNCE = 0.18, STEP = 1 / 120, ITER = 3;
+  const cv = $('#pile'), ctx = cv.getContext('2d');
+  const SC = 40, DT = 1 / 60, ITER = 10, GRAV = 10; // 40 px = 1 m
   const calmNow = () => STILL || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W = 0, H = 0, dpr = 1, R = 26, on = false, raf = 0, last = 0, acc = 0, bodies = [], wanted = false, loading = false;
-  const sprites = new Map(); // cover url → canvas, shared by discs of the same song size
+  let W = 0, H = 0, dpr = 1, S = 48, on = false, raf = 0, last = 0, acc = 0, wanted = false, loading = false, restFor = 0;
+  let boxes = [], walls = [], arbiters = new Map();
 
+  // --- tiny 2D math on plain numbers
+  const body = (x, y, w, h, mass) => {
+    const b = {x, y, a: 0, vx: 0, vy: 0, w: 0, hw: w / 2, hh: h / 2, im: 0, iI: 0, f: 0.6, id: body.n = (body.n || 0) + 1};
+    if(mass){ b.im = 1 / mass; b.iI = 12 / (mass * (w * w + h * h)); }
+    return b;
+  };
+  function collide(A, B){
+    const ca = Math.cos(A.a), sa = Math.sin(A.a), cb = Math.cos(B.a), sb = Math.sin(B.a);
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const dAx = ca * dx + sa * dy, dAy = -sa * dx + ca * dy;   // RotAᵀ·d
+    const dBx = cb * dx + sb * dy, dBy = -sb * dx + cb * dy;   // RotBᵀ·d
+    // C = RotAᵀ·RotB
+    const c11 = ca * cb + sa * sb, c12 = -ca * sb + sa * cb, c21 = -sa * cb + ca * sb, c22 = sa * sb + ca * cb;
+    const a11 = Math.abs(c11), a12 = Math.abs(c12), a21 = Math.abs(c21), a22 = Math.abs(c22);
+    const fAx = Math.abs(dAx) - A.hw - (a11 * B.hw + a12 * B.hh), fAy = Math.abs(dAy) - A.hh - (a21 * B.hw + a22 * B.hh);
+    if(fAx > 0 || fAy > 0) return null;
+    const fBx = Math.abs(dBx) - (a11 * A.hw + a21 * A.hh) - B.hw, fBy = Math.abs(dBy) - (a12 * A.hw + a22 * A.hh) - B.hh;
+    if(fBx > 0 || fBy > 0) return null;
+    const rel = 0.95, abs = 0.01;
+    let axis = 0, sep = fAx, nx = dAx > 0 ? ca : -ca, ny = dAx > 0 ? sa : -sa;
+    if(fAy > rel * sep + abs * A.hh){ axis = 1; sep = fAy; nx = dAy > 0 ? -sa : sa; ny = dAy > 0 ? ca : -ca; }
+    if(fBx > rel * sep + abs * B.hw){ axis = 2; sep = fBx; nx = dBx > 0 ? cb : -cb; ny = dBx > 0 ? sb : -sb; }
+    if(fBy > rel * sep + abs * B.hh){ axis = 3; sep = fBy; nx = dBy > 0 ? -sb : sb; ny = dBy > 0 ? cb : -cb; }
+    let fnx, fny, front, snx, sny, neg, pos, negE, posE, inc;
+    const side = (px, py, h1, h2, sx, sy) => { const s = px * sx + py * sy; return [-s + h1, s + h1]; };
+    if(axis === 0){ fnx = nx; fny = ny; front = A.x * fnx + A.y * fny + A.hw; snx = -sa; sny = ca; [neg, pos] = side(A.x, A.y, A.hh, 0, snx, sny); negE = 3; posE = 1; inc = incident(B, fnx, fny, cb, sb); }
+    else if(axis === 1){ fnx = nx; fny = ny; front = A.x * fnx + A.y * fny + A.hh; snx = ca; sny = sa; [neg, pos] = side(A.x, A.y, A.hw, 0, snx, sny); negE = 2; posE = 4; inc = incident(B, fnx, fny, cb, sb); }
+    else if(axis === 2){ fnx = -nx; fny = -ny; front = B.x * fnx + B.y * fny + B.hw; snx = -sb; sny = cb; [neg, pos] = side(B.x, B.y, B.hh, 0, snx, sny); negE = 3; posE = 1; inc = incident(A, fnx, fny, ca, sa); }
+    else { fnx = -nx; fny = -ny; front = B.x * fnx + B.y * fny + B.hh; snx = cb; sny = sb; [neg, pos] = side(B.x, B.y, B.hw, 0, snx, sny); negE = 2; posE = 4; inc = incident(A, fnx, fny, ca, sa); }
+    let cp = clip(inc, -snx, -sny, neg, negE); if(cp.length < 2) return null;
+    cp = clip(cp, snx, sny, pos, posE); if(cp.length < 2) return null;
+    const out = [];
+    for(const p of cp){
+      const s = fnx * p.x + fny * p.y - front;
+      if(s <= 0){
+        let f = p.f; if(axis >= 2) f = [f[1], f[0], f[3], f[2]];
+        out.push({x: p.x - s * fnx, y: p.y - s * fny, nx, ny, sep: s, key: f.join(''), Pn: 0, Pt: 0});
+      }
+    }
+    return out.length ? out : null;
+  }
+  // the incident edge of box B (corners with feature numbers: in1, in2, out1, out2)
+  function incident(B, fnx, fny, c, s){
+    const nx = -(c * fnx + s * fny), ny = -(-s * fnx + c * fny), h = B.hw, k = B.hh;
+    let v;
+    if(Math.abs(nx) > Math.abs(ny)) v = nx > 0 ? [[h, -k, 3, 4], [h, k, 4, 1]] : [[-h, k, 1, 2], [-h, -k, 2, 3]];
+    else v = ny > 0 ? [[h, k, 4, 1], [-h, k, 1, 2]] : [[-h, -k, 2, 3], [h, -k, 3, 4]];
+    return v.map(([x, y, i2, o2]) => ({x: B.x + c * x - s * y, y: B.y + s * x + c * y, f: [0, i2, 0, o2]}));
+  }
+  function clip(vin, nx, ny, off, edge){
+    const out = [], d0 = nx * vin[0].x + ny * vin[0].y - off, d1 = nx * vin[1].x + ny * vin[1].y - off;
+    if(d0 <= 0) out.push(vin[0]);
+    if(d1 <= 0) out.push(vin[1]);
+    if(d0 * d1 < 0){
+      const t = d0 / (d0 - d1), src = d0 > 0 ? vin[0] : vin[1], f = src.f.slice();
+      if(d0 > 0){ f[0] = edge; f[1] = 0; } else { f[2] = edge; f[3] = 0; }
+      out.push({x: vin[0].x + t * (vin[1].x - vin[0].x), y: vin[0].y + t * (vin[1].y - vin[0].y), f});
+    }
+    return out;
+  }
+  function step(){
+    const all = walls.concat(boxes.filter(b => !b.out));
+    const seen = new Set();
+    for(let i = 0; i < all.length; i++) for(let j = i + 1; j < all.length; j++){
+      const A = all[i], B = all[j];
+      if(!A.im && !B.im) continue;
+      const r = A.hw + A.hh + B.hw + B.hh, dx = B.x - A.x, dy = B.y - A.y;
+      if(A.im && B.im && dx * dx + dy * dy > r * r * 0.55) continue; // far apart
+      const key = A.id < B.id ? A.id + ':' + B.id : B.id + ':' + A.id;
+      const [P, Q] = A.id < B.id ? [A, B] : [B, A];
+      const cs = collide(P, Q);
+      if(!cs){ arbiters.delete(key); continue; }
+      seen.add(key);
+      const old = arbiters.get(key);
+      if(old) for(const c of cs){ const o = old.cs.find(o => o.key === c.key); if(o){ c.Pn = o.Pn; c.Pt = o.Pt; } }
+      arbiters.set(key, {a: P, b: Q, cs, f: Math.sqrt(P.f * Q.f)});
+    }
+    for(const k of arbiters.keys()) if(!seen.has(k)) arbiters.delete(k);
+    for(const b of boxes) if(b.im) b.vy += DT * GRAV;
+    for(const arb of arbiters.values()) pre(arb);
+    for(let i = 0; i < ITER; i++) for(const arb of arbiters.values()) impulse(arb);
+    for(const b of boxes){ b.x += DT * b.vx; b.y += DT * b.vy; b.a += DT * b.w; }
+    for(let i = boxes.length - 1; i >= 0; i--) if(boxes[i].out && boxes[i].y - 2 > H / SC) boxes.splice(i, 1);
+  }
+  function pre(arb){
+    const A = arb.a, B = arb.b;
+    for(const c of arb.cs){
+      const r1x = c.x - A.x, r1y = c.y - A.y, r2x = c.x - B.x, r2y = c.y - B.y;
+      const rn1 = r1x * c.nx + r1y * c.ny, rn2 = r2x * c.nx + r2y * c.ny;
+      c.mn = 1 / (A.im + B.im + A.iI * (r1x * r1x + r1y * r1y - rn1 * rn1) + B.iI * (r2x * r2x + r2y * r2y - rn2 * rn2));
+      const tx = c.ny, ty = -c.nx, rt1 = r1x * tx + r1y * ty, rt2 = r2x * tx + r2y * ty;
+      c.mt = 1 / (A.im + B.im + A.iI * (r1x * r1x + r1y * r1y - rt1 * rt1) + B.iI * (r2x * r2x + r2y * r2y - rt2 * rt2));
+      c.bias = -0.2 / DT * Math.min(0, c.sep + 0.01);
+      const Px = c.Pn * c.nx + c.Pt * tx, Py = c.Pn * c.ny + c.Pt * ty;
+      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
+      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
+    }
+  }
+  function impulse(arb){
+    const A = arb.a, B = arb.b;
+    for(const c of arb.cs){
+      const r1x = c.x - A.x, r1y = c.y - A.y, r2x = c.x - B.x, r2y = c.y - B.y;
+      let dvx = B.vx - B.w * r2y - A.vx + A.w * r1y, dvy = B.vy + B.w * r2x - A.vy - A.w * r1x;
+      let dPn = c.mn * (-(dvx * c.nx + dvy * c.ny) + c.bias);
+      const Pn0 = c.Pn; c.Pn = Math.max(Pn0 + dPn, 0); dPn = c.Pn - Pn0;
+      let Px = dPn * c.nx, Py = dPn * c.ny;
+      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
+      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
+      dvx = B.vx - B.w * r2y - A.vx + A.w * r1y; dvy = B.vy + B.w * r2x - A.vy - A.w * r1x;
+      const tx = c.ny, ty = -c.nx;
+      let dPt = -c.mt * (dvx * tx + dvy * ty);
+      const max = arb.f * c.Pn, Pt0 = c.Pt; c.Pt = Math.min(max, Math.max(-max, Pt0 + dPt)); dPt = c.Pt - Pt0;
+      Px = dPt * tx; Py = dPt * ty;
+      A.vx -= A.im * Px; A.vy -= A.im * Py; A.w -= A.iI * (r1x * Py - r1y * Px);
+      B.vx += B.im * Px; B.vy += B.im * Py; B.w += B.iI * (r2x * Py - r2y * Px);
+    }
+  }
+  const moving = () => boxes.some(b => b.out || b.vx * b.vx + b.vy * b.vy + b.w * b.w * 0.3 > 0.004);
+
+  // --- the page around it
   function measure(){
-    const wrap = $('.wrap'), lastEl = wrap.lastElementChild;
-    const used = lastEl.getBoundingClientRect().bottom + 28;
-    const doc = document.documentElement;
-    const free = doc.scrollHeight > innerHeight + 1 ? 0 : Math.floor(innerHeight - used);
-    return {w: doc.clientWidth, h: Math.max(0, free)};
+    const wrap = $('.wrap'), used = wrap.lastElementChild.getBoundingClientRect().bottom + 28, doc = document.documentElement;
+    return {w: doc.clientWidth, h: doc.scrollHeight > innerHeight + 1 ? 0 : Math.max(0, Math.floor(innerHeight - used))};
+  }
+  function setWalls(){
+    const w = W / SC, h = H / SC, t = 2;
+    walls = [body(w / 2, h + t / 2, w + 4 * t, t, 0), body(-t / 2, h / 2 - 20, t, h + 40, 0), body(w + t / 2, h / 2 - 20, t, h + 40, 0)];
+    arbiters.clear();
   }
   function resize(){
-    const {w, h} = measure(), nr = Math.round(Math.min(30, Math.max(18, w / 46)));
-    const show = wanted && h >= nr * 4;
+    const {w, h} = measure(), ns = Math.round(Math.min(64, Math.max(38, w / 24)));
+    const show = wanted && h >= ns * 1.6;
     cv.hidden = !show;
     if(!show){ on = false; stop(); return; }
-    const dh = h - H, changedW = w !== W;
     dpr = Math.min(2, devicePixelRatio || 1);
-    if(changedW || dh || !on){
-      W = w; H = h; R = nr;
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-      cv.style.height = H + 'px';
-      for(const b of bodies){ b.y += dh; b.x = Math.min(W - b.r, Math.max(b.r, b.x)); b.sleep = 0; }
+    if(w !== W || h !== H || !on){
+      const dh = (h - H) / SC;
+      if(on) for(const b of boxes){ b.y += dh; b.x = Math.min(w / SC - b.hw, Math.max(b.hw, b.x)); }
+      W = w; H = h; S = ns;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px';
+      setWalls();
     }
     const was = on; on = true;
     if(!was && !loading) fill(); else { trim(); kick(); }
   }
-  const capacity = () => Math.max(0, Math.floor(W * (H - R * 1.2) / (Math.PI * R * R) * 0.68));
-
-  // a disc picture: the cover cut round, with a thin rim and a small hole
-  function sprite(img, r){
-    const s = Math.ceil(r * 2 * dpr), c = document.createElement('canvas'); c.width = c.height = s;
-    const g = c.getContext('2d'); g.scale(dpr, dpr);
-    g.beginPath(); g.arc(r, r, r, 0, 7); g.closePath(); g.save(); g.clip();
-    if(img) g.drawImage(img, 0, 0, r * 2, r * 2);
-    else { g.fillStyle = getComputedStyle(document.body).getPropertyValue('--sunken') || '#ddd'; g.fillRect(0, 0, r * 2, r * 2); }
-    g.restore();
-    g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(r, r, r - .5, 0, 7); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(r, r, Math.max(2, r * .12), 0, 7); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(r, r, Math.max(2, r * .12), 0, 7); g.stroke();
+  const capacity = () => Math.max(0, Math.floor(W * Math.max(0, H - S * 0.5) / (S * S) * 0.55));
+  function sprite(img, s){
+    const n = Math.ceil(s * dpr), c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'), r = n * 0.14;
+    g.beginPath(); g.roundRect(0, 0, n, n, r); g.clip();
+    g.drawImage(img, 0, 0, n, n);
+    g.strokeStyle = 'rgba(0,0,0,.14)'; g.lineWidth = Math.max(1, dpr); g.beginPath(); g.roundRect(.5, .5, n - 1, n - 1, r); g.stroke();
     return c;
   }
-  function add(song, x, y, vy){
-    const r = Math.round(R * (0.86 + Math.random() * 0.24));
-    const b = {song, r, x: x ?? r + Math.random() * (W - 2 * r), y: y ?? -r - Math.random() * R, vx: (Math.random() - .5) * 60, vy: vy ?? 0,
-      a: Math.random() * 6.28, sleep: 0, out: false, pic: sprite(null, r)};
-    const url = `/api/cover?p=${encodeURIComponent(song.p)}&f=${encodeURIComponent(song.f)}&s=${Math.round(R * 2.3 * dpr)}`;
-    const im = new Image(); im.decoding = 'async';
-    im.onload = () => { b.pic = sprite(im, b.r); draw(); };
-    im.src = url;
-    bodies.push(b);
-    return b;
+  // a song's cover: shown only once its picture has loaded, and only once per album
+  function add(song, x, y){
+    if(boxes.some(b => !b.out && b.key === song.k)) return Promise.resolve(null);
+    const s = Math.round(S * (0.9 + Math.random() * 0.2)), im = new Image();
+    im.decoding = 'async';
+    im.src = `/api/cover?p=${encodeURIComponent(song.p)}&f=${encodeURIComponent(song.f)}&s=${Math.round(S * 1.15 * dpr)}`;
+    return im.decode().then(() => {
+      if(!on || boxes.some(b => !b.out && b.key === song.k)) return null;
+      const m = s / SC, b = body(x ?? (m / 2 + Math.random() * (W / SC - m)), y ?? -m, m, m, m * m);
+      b.a = (Math.random() - .5) * 0.6; b.w = (Math.random() - .5) * 2;
+      b.pic = sprite(im, s); b.s = s; b.key = song.k;
+      boxes.push(b);
+      return b;
+    }).catch(() => null); // no cover: not shown
   }
   // too many, or piled too high: the oldest fall out through the floor
   function trim(){
-    let live = bodies.filter(b => !b.out);
-    const cap = capacity();
-    while(live.length > cap){ live[0].out = true; live.shift(); }
-    const top = live.reduce((m, b) => b.sleep > 30 ? Math.min(m, b.y - b.r) : m, Infinity);
-    if(top < R * 0.8 && live.length) live[0].out = true;
-    if(bodies.some(b => b.out)) for(const b of bodies) b.sleep = 0;
+    const live = boxes.filter(b => !b.out);
+    let n = live.length - capacity();
+    if(n <= 0 && live.length && !moving()){
+      const top = Math.min(...live.map(b => b.y - Math.max(b.hw, b.hh) * 1.2)) * SC;
+      if(top < S * 0.3) n = 1;
+    }
+    for(let i = 0; i < n && i < live.length; i++) live[i].out = true;
+    if(n > 0){ arbiters.clear(); for(const b of boxes) b.vy += 0.01; }
   }
   async function fill(){
     loading = true;
     try{
-      const list = await fetch('/api/pile?n=' + Math.max(1, capacity())).then(r => r.json());
-      bodies = [];
-      const songs = (list || []).reverse(); // oldest first, at the bottom
-      let x = R, y = H - R;
-      for(const s of songs){
-        add(s, x, y, 0); x += R * 2.1;
-        if(x > W - R){ x = R + Math.random() * R; y -= R * 1.8; }
-      }
-      for(let i = 0; i < 360 && !settled(); i++) step(); // settle before showing: no work on every open
+      const list = (await fetch('/api/pile?n=' + Math.max(1, capacity())).then(r => r.json()) || []).reverse(); // oldest first
+      boxes = []; arbiters.clear();
+      const per = Math.max(1, Math.floor(W / (S * 1.15)));
+      await Promise.all(list.map((s, i) => add(s, (S * 0.6 + (i % per) * S * 1.12 + Math.random() * 6) / SC, (H - S * 0.6 - Math.floor(i / per) * S * 1.15) / SC)));
+      boxes.sort((a, b) => b.y - a.y); // bottom (oldest) first, as added
+      for(let i = 0; i < 400 && moving(); i++) step(); // settle before showing: no work on every open
       trim(); draw(); kick();
     }catch(e){}
     loading = false;
   }
-  const settled = () => bodies.every(b => b.sleep > 30 && !b.out);
-
-  function step(){
-    const dt = STEP;
-    for(const b of bodies){
-      if(b.sleep > 30 && !b.out) continue;
-      b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt;
-      b.a += b.vx / b.r * dt;
-    }
-    // neighbours through a grid of cells as wide as the biggest disc
-    const cell = R * 2.4, cols = Math.ceil(W / cell) + 1, grid = new Map();
-    for(const b of bodies){
-      if(b.out) continue;
-      const k = Math.floor(b.y / cell) * cols + Math.floor(b.x / cell);
-      const l = grid.get(k); if(l) l.push(b); else grid.set(k, [b]);
-    }
-    for(let it = 0; it < ITER; it++){
-      for(const b of bodies){
-        if(b.out) continue;
-        const cx = Math.floor(b.x / cell), cy = Math.floor(b.y / cell);
-        for(let oy = -1; oy <= 1; oy++) for(let ox = -1; ox <= 1; ox++){
-          const l = grid.get((cy + oy) * cols + cx + ox); if(!l) continue;
-          for(const o of l){
-            if(o === b || o.x < b.x || (o.x === b.x && o.y <= b.y)) continue; // each pair once
-            const dx = o.x - b.x, dy = o.y - b.y, rr = b.r + o.r, d2 = dx * dx + dy * dy;
-            if(d2 >= rr * rr || d2 === 0) continue;
-            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, push = (rr - d) / 2;
-            const bs = b.sleep > 30, os = o.sleep > 30;
-            if(bs && os) continue;
-            if(push > .6){ if(bs) b.sleep = 0; if(os) o.sleep = 0; }
-            const kb = bs ? 0 : os ? 2 : 1, ko = os ? 0 : bs ? 2 : 1;
-            b.x -= nx * push * kb; b.y -= ny * push * kb; o.x += nx * push * ko; o.y += ny * push * ko;
-            const vn = (o.vx - b.vx) * nx + (o.vy - b.vy) * ny;
-            if(vn < 0){
-              const j = -(1 + BOUNCE) * vn / 2;
-              if(!bs){ b.vx -= j * nx; b.vy -= j * ny; b.vx *= .985; }
-              if(!os){ o.vx += j * nx; o.vy += j * ny; o.vx *= .985; }
-            }
-          }
-        }
-      }
-      for(const b of bodies){
-        if(b.out) continue;
-        if(b.x < b.r){ b.x = b.r; b.vx = Math.abs(b.vx) * BOUNCE; }
-        if(b.x > W - b.r){ b.x = W - b.r; b.vx = -Math.abs(b.vx) * BOUNCE; }
-        if(b.y > H - b.r){ b.y = H - b.r; if(b.vy > 0) b.vy = -b.vy * BOUNCE; b.vx *= .9; }
-      }
-    }
-    for(let i = bodies.length - 1; i >= 0; i--){
-      const b = bodies[i];
-      if(b.out){ if(b.y - b.r > H) bodies.splice(i, 1); continue; }
-      if(b.sleep > 30) continue;
-      if(b.vx * b.vx + b.vy * b.vy < 400){ if(++b.sleep > 30){ b.vx = b.vy = 0; } } else b.sleep = 0;
-    }
-  }
   function draw(){
     if(!on) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    for(const b of bodies){
-      ctx.setTransform(dpr, 0, 0, dpr, b.x * dpr, b.y * dpr);
-      ctx.rotate(b.a);
-      ctx.drawImage(b.pic, -b.r, -b.r, b.r * 2, b.r * 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    for(const b of boxes){
+      const c = Math.cos(b.a) * dpr, s = Math.sin(b.a) * dpr;
+      ctx.setTransform(c, s, -s, c, b.x * SC * dpr, b.y * SC * dpr);
+      ctx.drawImage(b.pic, -b.s / 2, -b.s / 2, b.s, b.s);
     }
   }
   function frame(t){
     raf = 0;
     if(!on) return;
-    acc += Math.min(0.05, (t - (last || t)) / 1000); last = t;
-    while(acc >= STEP){ step(); acc -= STEP; }
-    if(bodies.some(b => !b.out && b.sleep > 30) && !bodies.some(b => b.out)) trim();
+    acc += Math.min(0.1, (t - (last || t)) / 1000); last = t;
+    while(acc >= DT){ step(); acc -= DT; }
+    restFor = moving() ? 0 : restFor + 1;
+    if(restFor === 20) trim();
     draw();
-    if(!settled() || bodies.some(b => b.out)) raf = requestAnimationFrame(frame);
-    else last = 0;
+    if(restFor < 40 || boxes.some(b => b.out)) raf = requestAnimationFrame(frame);
+    else { last = 0; for(const b of boxes){ b.vx = b.vy = b.w = 0; } }
   }
   function kick(){
     if(!on || raf) return;
-    if(calmNow()){ for(let i = 0; i < 600 && (!settled() || bodies.some(b => b.out)); i++) step(); draw(); return; }
+    restFor = 0;
+    if(calmNow()){ for(let i = 0; i < 600 && (moving() || boxes.some(b => b.out)); i++) step(); draw(); return; }
     last = 0; acc = 0; raf = requestAnimationFrame(frame);
   }
   function stop(){ if(raf) cancelAnimationFrame(raf); raf = 0; }
 
-  // a song was saved: it drops in from the top
-  function saved(song){
+  // a song was saved: its cover drops in from the top
+  async function saved(song){
     if(!on) return;
-    add(song);
-    trim(); kick();
+    if(await add(song)){ trim(); kick(); }
   }
-  // pointing at a disc shows its song; tapping it makes it hop
-  const hit = e => {
-    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    for(let i = bodies.length - 1; i >= 0; i--){ const b = bodies[i]; if(!b.out && (b.x - x) ** 2 + (b.y - y) ** 2 < b.r * b.r) return b; }
-  };
-  function showTip(b){
-    if(!b){ tip.classList.remove('on'); cv.style.cursor = ''; return; }
-    tip.textContent = b.song.t + (b.song.a ? ' · ' + b.song.a : '');
-    const r = cv.getBoundingClientRect();
-    tip.style.left = Math.min(innerWidth - 12, Math.max(12, r.left + b.x)) + 'px';
-    tip.style.top = (r.top + b.y - b.r - 8) + 'px';
-    tip.classList.add('on'); cv.style.cursor = 'pointer';
-  }
-  cv.addEventListener('pointermove', e => { if(e.pointerType === 'mouse') showTip(hit(e)); });
-  cv.addEventListener('pointerleave', () => showTip(null));
+  // a tap makes a cover hop
   cv.addEventListener('pointerdown', e => {
-    const b = hit(e); showTip(b); if(!b) return;
-    if(e.pointerType !== 'mouse'){ clearTimeout(showTip.t); showTip.t = setTimeout(() => showTip(null), 2200); }
     if(calmNow()) return;
-    b.vy = -650 - Math.random() * 250; b.vx = (Math.random() - .5) * 300; b.sleep = 0;
-    for(const o of bodies) o.sleep = 0;
-    kick();
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / SC, y = (e.clientY - r.top) / SC;
+    for(let i = boxes.length - 1; i >= 0; i--){
+      const b = boxes[i], c = Math.cos(b.a), s = Math.sin(b.a), dx = x - b.x, dy = y - b.y;
+      if(!b.out && Math.abs(c * dx + s * dy) < b.hw && Math.abs(-s * dx + c * dy) < b.hh){
+        b.vy = -7 - Math.random() * 2; b.vx = (Math.random() - .5) * 4; b.w = (Math.random() - .5) * 10; kick(); return;
+      }
+    }
   });
 
   let pending = 0;
@@ -1373,10 +1444,7 @@ const pile = (() => {
   addEventListener('resize', later);
   new ResizeObserver(later).observe($('.wrap'));
   document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else kick(); });
-  return {
-    set(show){ if(wanted !== show){ wanted = show; later(); } },
-    saved, refill(){ if(on){ on = false; resize(); } },
-  };
+  return {set(show){ if(wanted !== show){ wanted = show; later(); } }, saved};
 })();
 
 let es = null, hiddenByApp = false;

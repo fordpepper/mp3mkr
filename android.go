@@ -106,10 +106,13 @@ func setupApp() error {
 		return errors.New("started without the Android app")
 	}
 	for _, pk := range []string{"python", "ffmpeg"} {
-		src := filepath.Join(native, "lib"+pk+".zip.so")
+		src := filepath.Join(native, "lib"+pk+".txz.so") // xz: the smallest
 		st, err := os.Stat(src)
 		if err != nil {
-			return fmt.Errorf("%s is missing from the app", pk)
+			src = filepath.Join(native, "lib"+pk+".zip.so")
+			if st, err = os.Stat(src); err != nil {
+				return fmt.Errorf("%s is missing from the app", pk)
+			}
 		}
 		dir := filepath.Join(data, pk)
 		mark := filepath.Join(dir, ".version")
@@ -117,7 +120,18 @@ func setupApp() error {
 		if b, _ := os.ReadFile(mark); string(b) != want {
 			setToolStatus("First start: unpacking " + pk + "…")
 			os.RemoveAll(dir)
-			if err := unzipWithLinks(src, dir); err != nil {
+			unpack := unzipWithLinks
+			if strings.HasSuffix(src, ".txz.so") {
+				unpack = func(src, dir string) error {
+					f, err := os.Open(src)
+					if err != nil {
+						return err
+					}
+					defer f.Close()
+					return extractTarXz(f, dir)
+				}
+			}
+			if err := unpack(src, dir); err != nil {
 				return fmt.Errorf("unpack %s: %v", pk, err)
 			}
 			os.WriteFile(mark, []byte(want), 0o644)

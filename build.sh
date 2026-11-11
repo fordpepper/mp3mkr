@@ -4,7 +4,7 @@
 #   dist/mp3mkr          Linux x86-64, yt-dlp + ffmpeg + deno built in
 #   dist/mp3mkr.exe      Windows x86-64, yt-dlp + ffmpeg + deno built in
 #   dist/mp3mkr.apk      Android app (arm64), Python + yt-dlp + ffmpeg built in
-#   dist/mp3mkr-macos.zip  macOS app (Apple Silicon + Intel), yt-dlp + ffmpeg + deno built in
+#   dist/mp3mkr-macos-arm64, -amd64   macOS (Apple Silicon, Intel), yt-dlp + ffmpeg + deno built in
 #
 #   ./build.sh            build all (downloads the helper programs the first time)
 #   dist/mp3mkr-lite, -lite.exe, -macos-lite.zip   the same without helper programs inside
@@ -36,7 +36,7 @@ fetch() {
     unzip -q -j "$tmp/ff.zip" ffmpeg -d "$tmp"
     gzip -9c "$tmp/ffmpeg" > "$tmp/ffmpeg.gz"
   elif [ "$4" = windows ]; then
-    get "$tmp/ff.zip" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+    get "$tmp/ff.zip" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip
     unzip -q -j "$tmp/ff.zip" '*/bin/ffmpeg.exe' -d "$tmp"
     gzip -9c "$tmp/ffmpeg.exe" > "$tmp/ffmpeg.gz"
   else
@@ -62,10 +62,28 @@ fetch() {
   mkdir -p "$A"
   mv "$tmp/yt-dlp.zip" "$tmp/yt-dlp.tag" "$tmp/ffmpeg.gz" "$tmp/deno.zip" "$A/"
   rm -rf "$tmp"; trap - EXIT
+  pack "$A"
   echo "[$4] helper programs ready (yt-dlp $tag)"
 }
 
-need() { [ -n "$REFRESH" ] || [ ! -f "$1/yt-dlp.zip" ] || [ ! -f "$1/ffmpeg.gz" ] || [ ! -f "$1/deno.zip" ]; }
+# pack <assets dir>: one tools.tar.xz (yt-dlp folder, ffmpeg, deno), the smallest form
+pack() {
+  A=$1; x=; case $A in *windows*) x=.exe;; esac
+  echo "[$A] packing the tools with xz (takes a few minutes)…"
+  p=$(mktemp -d); mkdir -p "$p/yt-dlp"
+  unzip -q "$A/yt-dlp.zip" -d "$p/yt-dlp" && unzip -q "$A/deno.zip" -d "$p" && gzip -dc "$A/ffmpeg.gz" > "$p/ffmpeg$x"
+  chmod 755 "$p/ffmpeg$x" "$p/deno$x" "$p"/yt-dlp/yt-dlp*
+  tar -C "$p" --owner=0 --group=0 -cf - . | xz -9e -T0 > "$A/tools.tar.xz.new" && mv "$A/tools.tar.xz.new" "$A/tools.tar.xz"
+  rm -rf "$p"
+}
+# tools needed: fetch them, or only repack ones fetched before
+need() {
+  if [ -z "$REFRESH" ] && [ -f "$1/yt-dlp.zip" ] && [ -f "$1/ffmpeg.gz" ] && [ -f "$1/deno.zip" ]; then
+    [ -f "$1/tools.tar.xz" ] || pack "$1"
+    return 1
+  fi
+  return 0
+}
 mkdir -p dist
 for t in $TARGETS; do
   case $t in
@@ -77,19 +95,13 @@ for t in $TARGETS; do
       need assets/windows_amd64 && fetch assets/windows_amd64 yt-dlp_win.zip x86_64-pc-windows-msvc windows
       echo "building dist/mp3mkr.exe…"
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=${MP3MKR_VERSION:-dev}" -o dist/mp3mkr.exe . ;;
-    macos)
+    macos) # one plain program per kind of Mac: half the size of one for both
       need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
       need assets/darwin_amd64 && fetch assets/darwin_amd64 yt-dlp_macos.zip x86_64-apple-darwin macos-amd64
-      echo "building dist/mp3mkr-macos.zip…"
-      M=build/macos; mkdir -p $M
+      echo "building dist/mp3mkr-macos-arm64 and -amd64…"
       for a in arm64 amd64; do
-        CGO_ENABLED=0 GOOS=darwin GOARCH=$a go build -trimpath -ldflags="-s -w -X main.version=${MP3MKR_VERSION:-dev}" -o $M/mp3mkr-$a .
-      done
-      go run ./tools/macapp bundle $M/mp3mkr.app $M/mp3mkr-arm64 $M/mp3mkr-amd64 "${MP3MKR_VERSION:-$(date +%Y.%m.%d)}"
-      # Go signs each program ad hoc; rcodesign (if installed) also seals the app as a whole
-      if command -v rcodesign >/dev/null; then rcodesign sign $M/mp3mkr.app >/dev/null; fi
-      rm -f dist/mp3mkr-macos.zip
-      go run ./tools/macapp zip $M/mp3mkr.app dist/mp3mkr-macos.zip ;;
+        CGO_ENABLED=0 GOOS=darwin GOARCH=$a go build -trimpath -ldflags="$LD" -o dist/mp3mkr-macos-$a .
+      done ;;
     lite) # no helper programs inside: they are downloaded to the temp folder when needed
       echo "building the lite versions…"
       CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags lite -trimpath -ldflags="$LD" -o dist/mp3mkr-lite .

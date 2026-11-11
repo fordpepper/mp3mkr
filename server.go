@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -132,7 +133,7 @@ func announce(port int) {
 	}
 	fmt.Println()
 	fmt.Println("Anyone with the link can use mp3mkr. Songs are saved on this computer.")
-	fmt.Println("New key (old links stop working): mp3mkr-server -new-key     Stop: Ctrl+C")
+	fmt.Printf("New key (old links stop working): ./%s -new-key     Stop: Ctrl+C\n", filepath.Base(os.Args[0]))
 	fmt.Println()
 	os.Stdout.Sync()
 }

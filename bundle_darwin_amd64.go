@@ -6,7 +6,7 @@ import "embed"
 
 // The helper programs built into the macOS (amd64) binary (fetched by build.sh).
 //
-//go:embed assets/darwin_amd64/yt-dlp.zip assets/darwin_amd64/yt-dlp.tag assets/darwin_amd64/ffmpeg.gz assets/darwin_amd64/deno.zip
+//go:embed assets/darwin_amd64/tools.tar.xz assets/darwin_amd64/yt-dlp.tag
 var bundled embed.FS
 
 func init() {

@@ -10,7 +10,7 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick.
 - Downloads can be paused and resumed. *Logs* shows every step in detail.
-- Saved songs pile up as discs in the empty space at the bottom of the window.
+- Covers of saved songs pile up in the empty space at the bottom of the window.
 - Folders can be changed any time in *Settings → Files*; the songs move along.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
@@ -35,32 +35,32 @@ never replaced. When a value is missing, the separators around it are dropped.
 
 Get the newest version from **Releases**:
 
-| System  | File          | How to start |
-|---------|---------------|--------------|
+| System  | File | How to start |
+|---------|------|--------------|
 | Android | `mp3mkr-android.apk` | Open it on the phone and allow installing. Share a playlist to mp3mkr to add it. |
+| Linux   | `mp3mkr-linux` | `chmod +x mp3mkr-linux && ./mp3mkr-linux` (or *Properties → Allow executing*, then double-click) |
+| macOS   | `mp3mkr-macos-apple-silicon` or `mp3mkr-macos-intel` | In Terminal: `chmod +x mp3mkr-macos-*` then open it; the first time *System Settings → Privacy & Security → Open Anyway* |
 | Windows | `mp3mkr-windows.exe` | Run it once. It adds itself to the Start menu. |
-| macOS   | `mp3mkr-macos.zip`   | Open the zip and move *mp3mkr* to Applications. The first time, right-click it → *Open* (or *System Settings → Privacy & Security → Open Anyway*). Runs on Apple Silicon and Intel. |
-| Linux   | `mp3mkr-linux.tar.gz` | Extract it and double-click *mp3mkr*. Or in a terminal: `tar xf mp3mkr-linux.tar.gz && ./mp3mkr` |
 
 Everything it needs (yt-dlp, ffmpeg, a JavaScript runtime) is built in.
 
-**Little disk space?** The *lite* versions (`mp3mkr-lite-linux.tar.gz`, `mp3mkr-lite-windows.exe`,
-`mp3mkr-lite-macos.zip`, about 8 MB) have nothing built in. They download the tools into the temp
+**Little disk space?** The *lite* versions (`mp3mkr-linux-lite.tar.gz`, `mp3mkr-macos-lite.zip`,
+`mp3mkr-windows-lite.exe`, about 8 MB) have nothing built in. They download the tools into the temp
 folder when they start (RAM on many Linux systems) and the system clears them again. Not for Android:
 Android only runs programs that come inside the app.
 
 ## Run it on a home server (Linux)
 
-`mp3mkr-server-linux-x64.tar.gz` (PCs) or `mp3mkr-server-linux-arm64.tar.gz` (Raspberry Pi and
-other ARM boards) run in a terminal and share mp3mkr with every device in the network:
+`mp3mkr-linux-server-x64` (PCs) or `mp3mkr-linux-server-arm64` (Raspberry Pi and other ARM
+boards) run in a terminal and share mp3mkr with every device in the network:
 
 ```
-tar xf mp3mkr-server-linux-x64.tar.gz && ./mp3mkr-server
+chmod +x mp3mkr-linux-server-x64 && ./mp3mkr-linux-server-x64
 ```
 
 It prints a link and a QR code. Open the link (or scan the code) on a phone or computer in the same
 network. Songs are saved on the server. The link holds a key: anyone with it can use mp3mkr, so keep
-it private, and `./mp3mkr-server -new-key` makes a new one. `-port 8080` picks another port. Any
+it private, and `-new-key` makes a new one. `-port 8080` picks another port. Any
 other build does the same with `-serve`.
 
 ## Build

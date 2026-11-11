@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,6 +25,7 @@ type pileSong struct {
 	File   string `json:"f"`
 	Title  string `json:"t"`
 	Artist string `json:"a"`
+	Key    string `json:"k"` // same album = same cover: shown once
 	at     time.Time
 }
 
@@ -46,10 +48,19 @@ func recentSongs(limit int) []pileSong {
 			if err != nil {
 				continue
 			}
-			out = append(out, pileSong{p.id, e.File, e.Title, e.Artist, st.ModTime()})
+			out = append(out, pileSong{p.id, e.File, e.Title, e.Artist, albumKey(e.Album, e.AlbumArtist, e.Artist, e.Title), st.ModTime()})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
+	seen := map[string]bool{}
+	uniq := out[:0]
+	for _, s := range out {
+		if !seen[s.Key] {
+			seen[s.Key] = true
+			uniq = append(uniq, s)
+		}
+	}
+	out = uniq
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -220,4 +231,16 @@ func pileRoutes(m *http.ServeMux) {
 		w.Header().Set("Cache-Control", "max-age=86400")
 		w.Write(b)
 	})
+}
+
+// albumKey groups songs that share a cover.
+func albumKey(album, albumArtist, artist, title string) string {
+	if a := strings.ToLower(strings.TrimSpace(reAlbumKind.ReplaceAllString(album, ""))); a != "" {
+		who := albumArtist
+		if who == "" {
+			who = firstArtist(artist)
+		}
+		return a + "\x00" + strings.ToLower(who)
+	}
+	return strings.ToLower(artist + "\x00" + title)
 }
