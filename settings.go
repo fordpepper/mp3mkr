@@ -276,6 +276,9 @@ func tellNextWake() {
 
 // needed reports whether anything still needs mp3mkr running.
 func needed() bool {
+	if serverMode {
+		return true // a server keeps running
+	}
 	if windowOpen() || autoRunning.Load() {
 		return true
 	}

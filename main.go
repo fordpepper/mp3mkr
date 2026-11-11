@@ -100,6 +100,7 @@ type Playlist struct {
 type Config struct {
 	Playlists []*Playlist `json:"playlists"`
 	LastRoot  string      `json:"lastRoot"`
+	ServerKey string      `json:"serverKey,omitempty"` // server mode: the key in the link
 	YtdlpUpd  time.Time   `json:"ytdlpUpdated"`
 	YtdlpVer  string      `json:"ytdlpVersion"`
 	Settings  *Settings   `json:"settings,omitempty"`
@@ -179,6 +180,8 @@ func main() {
 	port := flag.Int("port", defaultPort, "port for the local web UI")
 	flag.BoolVar(&noBrowser, "no-browser", false, "do not open the browser")
 	bg := flag.Bool("background", false, "start without opening a window (used for start at login)")
+	serve := flag.Bool("serve", serverMode, "share mp3mkr with every device in the local network (needs the key it prints)")
+	newKey := flag.Bool("new-key", false, "server: make a new key, so old links stop working")
 	args := os.Args[:1] // macOS Finder may add a "-psn_…" argument
 	for _, a := range os.Args[1:] {
 		if !strings.HasPrefix(a, "-psn_") {
@@ -187,7 +190,8 @@ func main() {
 	}
 	os.Args = args
 	flag.Parse()
-	if *bg {
+	serverMode = *serve
+	if *bg || serverMode {
 		noBrowser = true
 	}
 
@@ -208,11 +212,18 @@ func main() {
 		cache = cdir
 	}
 	binDir = filepath.Join(cache, appName, "bin")
+	if liteMode {
+		binDir = filepath.Join(os.TempDir(), fmt.Sprintf("%s-tools-%d", appName, os.Getuid()))
+	}
 	os.MkdirAll(binDir, 0o755)
 
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	uiURL = "http://" + addr + "/"
-	ln, err := net.Listen("tcp", addr)
+	listen := addr
+	if serverMode {
+		listen = fmt.Sprintf(":%d", *port) // every network interface
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		ln, err = takeOver(addr, uiURL)
 		if ln == nil {
@@ -224,24 +235,35 @@ func main() {
 	}
 
 	loadConfig()
+	if *newKey {
+		cfg.ServerKey = ""
+	}
 	logf("mp3mkr %s (%s) started on %s/%s, %s, settings in %s", version, buildTag(), osName(), runtime.GOARCH, time.Now().Format("2 Jan 2006"), cdir)
 	go setupTools()
 	go scheduler()
 	go idleQuit()
-	if !appMode() {
+	if !appMode() && !serverMode {
 		go installApp()
 	}
 
 	mux := http.NewServeMux()
 	routes(mux)
-	srv := &http.Server{Handler: guard(mux, *port)}
+	handler := guard(mux, *port)
+	if serverMode {
+		handler = serverGuard(mux, *port)
+	}
+	srv := &http.Server{Handler: handler}
 	go func() {
 		<-quit
 		ctx, c := context.WithTimeout(context.Background(), 2*time.Second)
 		defer c()
 		srv.Shutdown(ctx)
 	}()
-	fmt.Println("mp3mkr running at", uiURL, "(Ctrl+C to quit)")
+	if serverMode {
+		announce(*port)
+	} else {
+		fmt.Println("mp3mkr running at", uiURL, "(Ctrl+C to quit)")
+	}
 	if !noBrowser {
 		go func() { time.Sleep(300 * time.Millisecond); openBrowser(uiURL) }()
 	}
@@ -399,7 +421,7 @@ func snapshot() any {
 		pls[i] = *p
 	}
 	return map[string]any{"tools": t, "playlists": pls, "lastRoot": cfg.LastRoot, "defaultRoot": defaultRoot(),
-		"os": osName(), "settings": *settings(), "paused": pausedAll.Load(), "codes": nameCodes, "home": homeDir(), "version": version}
+		"os": osName(), "settings": *settings(), "paused": pausedAll.Load(), "codes": nameCodes, "home": homeDir(), "version": version, "server": serverMode}
 }
 
 // ---------------------------------------------------------------- HTTP API
@@ -531,6 +553,9 @@ func routes(m *http.ServeMux) {
 	})
 	post("/api/pickdir", func(b map[string]any) (any, error) {
 		start, _ := b["start"].(string)
+		if serverMode {
+			return map[string]any{"ok": false}, nil // no window on the server: use the page's folder browser
+		}
 		dir, ok := nativePickDir(start)
 		return map[string]any{"ok": ok, "path": dir}, nil
 	})
@@ -550,12 +575,20 @@ func routes(m *http.ServeMux) {
 		if dir == "" {
 			return nil, errors.New("unknown playlist")
 		}
+		if serverMode {
+			return nil, errors.New("the folder is on the computer mp3mkr runs on")
+		}
 		os.MkdirAll(dir, 0o755)
 		openPath(dir)
 		return nil, nil
 	})
 	post("/api/pause", apiPause)
+	post("/api/move", apiMove)
+	pileRoutes(m)
 	post("/api/quit", func(b map[string]any) (any, error) {
+		if serverMode {
+			return nil, errors.New("stop the server where it runs (Ctrl+C)")
+		}
 		noWake.Store(true) // quit means quit: no checks until mp3mkr is opened again
 		appMsg("NEXT", "0")
 		go func() { time.Sleep(200 * time.Millisecond); stopApp() }()
@@ -1854,8 +1887,8 @@ func diff(dir string, tracks []Track, man *Manifest) (added []Track, removed []s
 		e, ok := man.Tracks[t.ID]
 		if !ok {
 			added = append(added, t)
-		} else if _, err := os.Stat(filepath.Join(dir, e.File)); err != nil {
-			added = append(added, t)
+		} else if st, err := os.Stat(filepath.Join(dir, e.File)); err != nil || st.Size() < 16<<10 {
+			added = append(added, t) // missing, or cut off (an MP3 is never this small)
 		}
 	}
 	for id := range man.Tracks {
@@ -2007,6 +2040,9 @@ func syncPlaylist(p *Playlist) {
 	man.URL = p.URL
 	added, removed := diff(dir, f.Tracks, man)
 	logf("Syncing %s: %d new, %d removed", f.Name, len(added), len(removed))
+	if len(added) == 0 && len(removed) == 0 {
+		hub.send("toast", fmt.Sprintf("%s: all %d songs are there", f.Name, len(f.Tracks)))
+	}
 
 	keep := cur().KeepRemoved
 	for _, id := range removed {
@@ -2552,6 +2588,7 @@ func (r *syncRun) finish(j encJob) {
 		cov = fmt.Sprintf("cover %dpx", cur().coverPx())
 	}
 	logf("  + %s → %s (%s%s)", name, file, cov, size)
+	hub.send("saved", pileSong{P: r.p.ID, File: file, Title: t.Title, Artist: t.Artist})
 }
 
 func uniqueName(base string, used map[string]bool) string {
@@ -3391,6 +3428,9 @@ func newerYtdlp(bundledTag string) string {
 
 // buildTag identifies this build, so starting a different version can
 // replace a running one.
+// liteMode: no helper programs built in; they go to the temp folder (lite.go).
+var liteMode bool
+
 // version is set by build.sh (-X main.version=1.3).
 var version = "dev"
 

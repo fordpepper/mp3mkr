@@ -122,21 +122,23 @@ func TestAppleHelpers(t *testing.T) {
 
 func TestDiffAndM3U(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "A - One.mp3"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "A - One.mp3"), make([]byte, 20<<10), 0o644)
+	os.WriteFile(filepath.Join(dir, "A - Cut.mp3"), []byte("x"), 0o644) // a download cut off
 	// "Two" is in the manifest but its file was deleted by the user
 	man := &Manifest{Tracks: map[string]MEntry{
 		"1":   {File: "A - One.mp3", Title: "One", Artist: "A", Dur: 100},
 		"2":   {File: "A - Two.mp3", Title: "Two", Artist: "A", Dur: 120},
+		"4":   {File: "A - Cut.mp3", Title: "Cut", Artist: "A", Dur: 120},
 		"old": {File: "B - Old.mp3", Title: "Old", Artist: "B"},
 	}}
-	tracks := []Track{{ID: "2"}, {ID: "1"}, {ID: "3"}}
+	tracks := []Track{{ID: "2"}, {ID: "1"}, {ID: "3"}, {ID: "4"}}
 	added, removed := diff(dir, tracks, man)
 	ids := []string{}
 	for _, a := range added {
 		ids = append(ids, a.ID)
 	}
-	if strings.Join(ids, ",") != "2,3" {
-		t.Errorf("added = %v, want 2,3", ids)
+	if strings.Join(ids, ",") != "2,3,4" {
+		t.Errorf("added = %v, want 2,3,4", ids)
 	}
 	if len(removed) != 1 || removed[0] != "old" {
 		t.Errorf("removed = %v", removed)

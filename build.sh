@@ -7,12 +7,16 @@
 #   dist/mp3mkr-macos.zip  macOS app (Apple Silicon + Intel), yt-dlp + ffmpeg + deno built in
 #
 #   ./build.sh            build all (downloads the helper programs the first time)
-#   ./build.sh linux      build one: linux, windows, macos or android
+#   dist/mp3mkr-lite, -lite.exe, -macos-lite.zip   the same without helper programs inside
+#   dist/mp3mkr-server-x64, -arm64   Linux server for the local network (tools built in)
+#
+#   ./build.sh linux      build one: linux, windows, macos, android, lite or server
 #   ./build.sh --refresh  fetch the newest helper programs, then build
 set -e
 cd "$(dirname "$0")"
 REFRESH=; [ "$1" = "--refresh" ] && { REFRESH=1; shift; }
-TARGETS=${*:-linux windows macos android}
+TARGETS=${*:-linux windows macos android lite server}
+LD="-s -w -X main.version=${MP3MKR_VERSION:-dev}"
 get() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --speed-limit 2000 --speed-time 30 -o "$@"; }
 
 # fetch <assets dir> <yt-dlp asset> <deno triple> <os>
@@ -36,13 +40,14 @@ fetch() {
     unzip -q -j "$tmp/ff.zip" '*/bin/ffmpeg.exe' -d "$tmp"
     gzip -9c "$tmp/ffmpeg.exe" > "$tmp/ffmpeg.gz"
   else
-    if [ -z "$FFMPEG_FALLBACK" ] && get "$tmp/ff.tar.xz" https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz &&
-       get "$tmp/ff.md5" https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz.md5 &&
+    fa=amd64; fb=linux64; [ "$4" = linux-arm64 ] && { fa=arm64; fb=linuxarm64; }
+    if [ -z "$FFMPEG_FALLBACK" ] && get "$tmp/ff.tar.xz" https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-$fa-static.tar.xz &&
+       get "$tmp/ff.md5" https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-$fa-static.tar.xz.md5 &&
        echo "$(cut -d' ' -f1 "$tmp/ff.md5")  $tmp/ff.tar.xz" | md5sum -c --quiet -; then
       tar -xJf "$tmp/ff.tar.xz" -C "$tmp" --wildcards '*/ffmpeg'
     else
       echo "  main mirror failed, using GitHub build instead"
-      get "$tmp/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+      get "$tmp/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-$fb-gpl.tar.xz
       tar -xJf "$tmp/ff.tar.xz" -C "$tmp" --wildcards '*/bin/ffmpeg'
     fi
     gzip -9c "$(find "$tmp" -type f -name ffmpeg | head -1)" > "$tmp/ffmpeg.gz"
@@ -85,9 +90,27 @@ for t in $TARGETS; do
       if command -v rcodesign >/dev/null; then rcodesign sign $M/mp3mkr.app >/dev/null; fi
       rm -f dist/mp3mkr-macos.zip
       go run ./tools/macapp zip $M/mp3mkr.app dist/mp3mkr-macos.zip ;;
+    lite) # no helper programs inside: they are downloaded to the temp folder when needed
+      echo "building the lite versions…"
+      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags lite -trimpath -ldflags="$LD" -o dist/mp3mkr-lite .
+      CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags lite -trimpath -ldflags="$LD -H windowsgui" -o dist/mp3mkr-lite.exe .
+      M=build/macos-lite; mkdir -p $M
+      for a in arm64 amd64; do
+        CGO_ENABLED=0 GOOS=darwin GOARCH=$a go build -tags lite -trimpath -ldflags="$LD" -o $M/mp3mkr-$a .
+      done
+      go run ./tools/macapp bundle $M/mp3mkr.app $M/mp3mkr-arm64 $M/mp3mkr-amd64 "${MP3MKR_VERSION:-$(date +%Y.%m.%d)}"
+      if command -v rcodesign >/dev/null; then rcodesign sign $M/mp3mkr.app >/dev/null; fi
+      rm -f dist/mp3mkr-macos-lite.zip
+      go run ./tools/macapp zip $M/mp3mkr.app dist/mp3mkr-macos-lite.zip ;;
+    server) # Linux, shared in the local network; tools always built in
+      need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
+      need assets/linux_arm64 && fetch assets/linux_arm64 yt-dlp_linux_aarch64.zip aarch64-unknown-linux-gnu linux-arm64
+      echo "building the servers…"
+      CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags server -trimpath -ldflags="$LD" -o dist/mp3mkr-server-x64 .
+      CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags server -trimpath -ldflags="$LD" -o dist/mp3mkr-server-arm64 . ;;
     android)
       sh android/build-apk.sh ${REFRESH:+--refresh} ;;
-    *) echo "unknown target $t (linux, windows, macos, android)"; exit 1 ;;
+    *) echo "unknown target $t (linux, windows, macos, android, lite, server)"; exit 1 ;;
   esac
 done
 ls -lh dist/

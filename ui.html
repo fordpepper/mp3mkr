@@ -158,6 +158,11 @@ body.solo .hero h1{font-size:30px}
 @media (hover:hover){.card:hover .play{opacity:1}}
 @media (hover:hover){.card:hover .play button{transform:scale(1)}}
 @media (hover:hover){.card .play button:hover{transform:scale(1.08)}}
+@media (hover:none){
+  .card .play{opacity:1;background:none;place-items:start end;padding:8px}
+  .card .play button{width:36px;height:36px;transform:none;background:rgba(255,255,255,.92)}
+  .card .play button svg{width:17px;height:17px}
+}
 .card.syncing .play{opacity:1;background:rgba(0,0,0,.45)}
 .card.syncing .play button{display:none}
 .card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:17px;background:#fff;display:none;align-items:flex-end;justify-content:center;gap:5px;padding-bottom:15px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
@@ -231,6 +236,11 @@ body.solo .hero h1{font-size:30px}
 .tools.show{display:flex}
 .tools.bad{background:var(--bad-soft);color:var(--bad)}
 
+/* the pile of saved songs */
+#pile{position:fixed;left:0;bottom:0;width:100%;z-index:1;touch-action:manipulation;display:block}
+#pile[hidden]{display:none}
+#pileTip{position:fixed;z-index:30;transform:translate(-50%,-100%);max-width:min(320px,80vw);padding:6px 10px;border-radius:8px;background:var(--text);color:var(--bg);font-size:12px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .15s}
+#pileTip.on{opacity:1}
 /* dialogs */
 dialog{margin:auto;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);padding:22px;width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.28)}
 dialog[open]{animation:dlgIn .35s var(--spring)}
@@ -351,6 +361,16 @@ body.locked{overflow:hidden}
 .set.col{flex-direction:column;align-items:stretch;gap:10px}
 .tpl{display:flex;align-items:center;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sunken);transition:border-color .2s,box-shadow .2s}
 .tpl:focus-within{border-color:var(--text2)}
+.folders{display:flex;flex-direction:column;gap:8px}
+.folders:empty::before{content:"No playlists yet.";color:var(--mute);font-size:13px}
+.fold{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--sunken)}
+.fold .fi{flex:1;min-width:0;display:flex;flex-direction:column}
+.fold .fi b{font-size:13.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold .fi span{font-size:12px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.fold .btn{height:32px;padding:0 12px;font-size:12.5px}
+.fold .own{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--mute)}
+.fold .own .sw{transform:scale(.85)}
+.fold.busy{opacity:.6;pointer-events:none}
 .presets{display:flex;flex-wrap:wrap;gap:6px}
 .preset{height:30px;padding:0 11px;border-radius:8px;background:var(--sunken);font-size:12.5px;color:var(--text2);box-shadow:inset 0 0 0 1px transparent;transition:background .2s,color .2s,box-shadow .2s,transform .15s var(--ease);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preset.on{color:var(--text);background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--text)}
@@ -497,9 +517,10 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
         <div class="hint">Other text stays as typed. Put it in 'quotes' if it looks like a code.</div>
       </div>
       <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
+      <div class="set col"><div class="tx"><b>Where playlists are saved</b><span>Change it any time. The songs move along.</span></div><div class="folders" id="folders"></div></div>
     </div>
     <div class="pane">
-      <div class="set"><div class="tx"><b>Check while closed</b><span id="bgTx">Keeps running only when checks are on</span></div><button class="sw" data-k="background" role="switch"></button></div>
+      <div class="set" id="bgRow"><div class="tx"><b>Check while closed</b><span id="bgTx">Keeps running only when checks are on</span></div><button class="sw" data-k="background" role="switch"></button></div>
       <div class="set" id="loginRow"><div class="tx"><b id="loginLbl">Start at login</b><span>Quietly, in the background</span></div><button class="sw" data-k="startAtLogin" role="switch"></button></div>
       <div class="set"><div class="tx"><b>Notifications</b><span>When playlists change or finish</span></div><button class="sw" data-k="quiet" data-inv role="switch"></button></div>
     </div>
@@ -512,6 +533,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="row"><button class="btn" id="byeNo">Cancel</button><button class="btn solid" id="byeYes">Quit</button></div>
 </dialog>
 <div class="dropzone" id="drop">Drop the playlist link</div>
+<canvas id="pile" aria-hidden="true" hidden></canvas><div id="pileTip"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -620,6 +642,7 @@ function updateCard(el, p){
   const m = el.querySelector('.m'); let mc = '', mt;
   if(p.state === 'syncing') mt = (S.paused ? 'Paused' : '') + (p.todo ? `${S.paused ? '' : p.phase} ${p.done}/${p.todo}` : (S.paused ? '' : p.phase || 'Starting'));
   else if(p.state === 'checking') mt = 'Checking…';
+  else if(p.state === 'moving') mt = p.progress || 'Moving files…';
   else if(p.error){ mc = 'bad'; mt = p.error; }
   else if(out){ mc = 'warn'; mt = [p.added ? p.added + ' new' : '', p.removed ? p.removed + ' removed' : ''].filter(Boolean).join(' · '); }
   else mt = [p.total ? plural(p.total, 'song') : '', svcName[p.service]].filter(Boolean).join(' · ');
@@ -676,7 +699,7 @@ function renderHero(ps){
     else { kicker = '<i class="dot ok"></i>Up to date'; }
     if(!p.error && !out) sub = esc([p.total ? plural(p.total, 'song') : '', svcName[p.service], ago(p.checked) ? 'checked ' + ago(p.checked) : ''].filter(Boolean).join(' · '));
     cta = (out || p.error ? `<button class="btn solid" data-hero="sync">${icon('sync')}Sync now</button>` : '') + songsBtn
-      + (S.os === 'android' ? '' : `<button class="btn" data-hero="folder">${icon('folder')}Open folder</button>`);
+      + (S.os === 'android' || S.server ? '' : `<button class="btn" data-hero="folder">${icon('folder')}Open folder</button>`);
   } else if(n){
     kicker = '<i class="dot warn"></i>Changes waiting';
     title = outPs.length === 1 ? esc(outPs[0].name) : `${outPs.length} playlists changed`;
@@ -727,6 +750,7 @@ function render(){
   ps.forEach(p => updateCard(cards.get(p.id), p));
 
   document.body.classList.toggle('solo', ps.length === 1);
+  pile.set(ps.some(p => p.synced > 0));
   $('#plHead').hidden = !ps.length;
   const {n, syncing} = renderHero(ps);
   const t = S.tools || {}, tb = $('#tools');
@@ -744,7 +768,7 @@ function render(){
     notified.add(key);
   }
   if(!$('#root').value && (S.lastRoot || S.defaultRoot)) $('#root').value = S.lastRoot || S.defaultRoot;
-  $('#dOpen').hidden = S.os === 'android';
+  $('#dOpen').hidden = S.os === 'android' || !!S.server;
   syncSettings();
   if(drawerId) renderDrawerHead();
 }
@@ -1009,6 +1033,7 @@ function syncSettings(){
   if(saved === null && (st.theme || '') !== (window.themeChoice || '')){ applyTheme(st.theme || ''); markTheme(); setFavicon(favState, true); }
   $('#byeText').textContent = st.background ? 'Checks stop until you open mp3mkr again.' : 'A running sync finishes first.';
   if(S.os === 'android'){ $('#loginRow').hidden = true; $('#bgTx').textContent = 'Wakes up only to check, then stops'; }
+  if(S.server){ $('#loginRow').hidden = true; $('#bgRow').hidden = true; $('#quitBtn').hidden = true; } // a server always runs (Ctrl+C stops it)
   if(!setOpen) return;
   const busy = document.activeElement && $('#setDlg').contains(document.activeElement) && document.activeElement.matches('input,select');
   document.querySelectorAll('#setDlg .sw[data-k]').forEach(b => {
@@ -1022,6 +1047,7 @@ function syncSettings(){
   });
   $('#everyRow').classList.toggle('off', !(st.everyMin > 0));
   $('#dailyRow').classList.toggle('off', !st.dailyAt);
+  renderFolders();
   if(S.codes && !$('#codes').childElementCount) $('#codes').innerHTML = S.codes.map(c => `<button class="code" type="button" data-c="${esc(c.code)}"><b>${esc(c.code)}</b>${esc(c.desc)}</button>`).join('');
   if(document.activeElement !== $('#tpl') && !tplTimer_pending()){ $('#tpl').value = legacyTpl(st.naming || ''); showTpl(); }
   $('#wNum').textContent = st.workers || 4;
@@ -1031,6 +1057,31 @@ function syncSettings(){
   const [hh, mm] = (st.dailyAt || $('#dailyH').value + ':' + $('#dailyM').value).split(':');
   $('#dailyH').value = hh; $('#dailyM').value = String(Math.round(+mm / 5) * 5 % 60).padStart(2, '0');
 }
+const pathSep = () => S.os === 'windows' ? '\\' : '/';
+const fullPath = p => p.root + (p.dir && p.dir !== '.' ? pathSep() + p.dir : (p.dir ? '' : pathSep() + p.name));
+function renderFolders(){
+  set($('#folders'), (S.playlists || []).map(p => {
+    const own = p.dir !== '.', busy = p.state === 'moving';
+    const where = busy ? (p.progress || 'Moving…') : tilde(fullPath(p));
+    return `<div class="fold${p.state ? ' busy' : ''}" data-id="${esc(p.id)}"><div class="fi"><b>${esc(p.name)}</b><span>\u200e${esc(where)}\u200e</span></div>`
+      + `<button class="btn" type="button" data-mv>Change</button>`
+      + `<label class="own"><button class="sw${own ? ' on' : ''}" type="button" role="switch" aria-checked="${own}" data-own></button>Own folder</label></div>`;
+  }).join(''));
+}
+$('#folders').addEventListener('click', async e => {
+  const row = e.target.closest('.fold'); if(!row) return;
+  const p = (S.playlists || []).find(x => x.id === row.dataset.id); if(!p) return;
+  const flat = p.dir === '.';
+  try{
+    if(e.target.closest('[data-mv]')){
+      const to = await pickFolder(p.root); if(!to) return;
+      await api('move', {id: p.id, root: to, flat});
+    } else if(e.target.closest('[data-own]')){
+      e.preventDefault();
+      await api('move', {id: p.id, root: p.root, flat: !flat});
+    }
+  }catch(err){ toast(err.message); }
+});
 function tplTimer_pending(){ return !!tplTimer && $('#tpl').value.trim() !== legacyTpl(S.settings.naming || ''); }
 function saveSet(patch){
   Object.assign(S.settings, patch); syncSettings();
@@ -1093,11 +1144,15 @@ $('#logCopy').onclick = async () => {
   try{ await navigator.clipboard.writeText(txt); toast('Logs copied'); }
   catch(e){ const r = document.createRange(); r.selectNodeContents($('#log')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected, copy with Ctrl+C'); }
 };
-$('#pick').onclick = async () => {
-  const r = await api('pickdir', {start: $('#root').value}).catch(() => ({ok: false}));
-  if(r.ok){ if(r.path) $('#root').value = r.path; return; }
-  $('#dlg').showModal(); browse($('#root').value);
-};
+// a folder from the system's own picker, or else from the one in this page
+let dlgResolve = null;
+async function pickFolder(start){
+  const r = await api('pickdir', {start}).catch(() => ({ok: false}));
+  if(r.ok) return r.path || null;
+  return new Promise(res => { dlgResolve = res; $('#dlg').showModal(); browse(start); });
+}
+$('#dlg').addEventListener('close', () => { if(dlgResolve){ dlgResolve(null); dlgResolve = null; } });
+$('#pick').onclick = async () => { const p = await pickFolder($('#root').value); if(p) $('#root').value = p; };
 let parentDir = '';
 async function browse(path){
   try{
@@ -1113,7 +1168,216 @@ $('#dlgUp').onclick = () => parentDir && browse(parentDir);
 $('#dlgGo').onclick = () => browse($('#dlgPath').value);
 $('#dlgPath').addEventListener('keydown', e => { if(e.key === 'Enter') browse($('#dlgPath').value); });
 $('#dlgCancel').onclick = () => closeDlg($('#dlg'));
-$('#dlgOk').onclick = () => { $('#root').value = $('#dlgPath').value; closeDlg($('#dlg')); };
+$('#dlgOk').onclick = () => { if(dlgResolve){ dlgResolve($('#dlgPath').value); dlgResolve = null; } closeDlg($('#dlg')); };
+
+// ---------- the pile: saved songs fill the empty space at the bottom
+// Discs with the song covers fall in as songs are saved; the oldest drop out
+// through the floor so the pile never grows into the page. Plain 2D physics
+// on one canvas: a grid finds neighbours, resting discs sleep, and the
+// animation stops completely once everything rests.
+const pile = (() => {
+  const cv = $('#pile'), ctx = cv.getContext('2d'), tip = $('#pileTip');
+  const G = 2400, BOUNCE = 0.18, STEP = 1 / 120, ITER = 3;
+  const calmNow = () => STILL || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, dpr = 1, R = 26, on = false, raf = 0, last = 0, acc = 0, bodies = [], wanted = false, loading = false;
+  const sprites = new Map(); // cover url → canvas, shared by discs of the same song size
+
+  function measure(){
+    const wrap = $('.wrap'), lastEl = wrap.lastElementChild;
+    const used = lastEl.getBoundingClientRect().bottom + 28;
+    const doc = document.documentElement;
+    const free = doc.scrollHeight > innerHeight + 1 ? 0 : Math.floor(innerHeight - used);
+    return {w: doc.clientWidth, h: Math.max(0, free)};
+  }
+  function resize(){
+    const {w, h} = measure(), nr = Math.round(Math.min(30, Math.max(18, w / 46)));
+    const show = wanted && h >= nr * 4;
+    cv.hidden = !show;
+    if(!show){ on = false; stop(); return; }
+    const dh = h - H, changedW = w !== W;
+    dpr = Math.min(2, devicePixelRatio || 1);
+    if(changedW || dh || !on){
+      W = w; H = h; R = nr;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.height = H + 'px';
+      for(const b of bodies){ b.y += dh; b.x = Math.min(W - b.r, Math.max(b.r, b.x)); b.sleep = 0; }
+    }
+    const was = on; on = true;
+    if(!was && !loading) fill(); else { trim(); kick(); }
+  }
+  const capacity = () => Math.max(0, Math.floor(W * (H - R * 1.2) / (Math.PI * R * R) * 0.68));
+
+  // a disc picture: the cover cut round, with a thin rim and a small hole
+  function sprite(img, r){
+    const s = Math.ceil(r * 2 * dpr), c = document.createElement('canvas'); c.width = c.height = s;
+    const g = c.getContext('2d'); g.scale(dpr, dpr);
+    g.beginPath(); g.arc(r, r, r, 0, 7); g.closePath(); g.save(); g.clip();
+    if(img) g.drawImage(img, 0, 0, r * 2, r * 2);
+    else { g.fillStyle = getComputedStyle(document.body).getPropertyValue('--sunken') || '#ddd'; g.fillRect(0, 0, r * 2, r * 2); }
+    g.restore();
+    g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.arc(r, r, r - .5, 0, 7); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(r, r, Math.max(2, r * .12), 0, 7); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(r, r, Math.max(2, r * .12), 0, 7); g.stroke();
+    return c;
+  }
+  function add(song, x, y, vy){
+    const r = Math.round(R * (0.86 + Math.random() * 0.24));
+    const b = {song, r, x: x ?? r + Math.random() * (W - 2 * r), y: y ?? -r - Math.random() * R, vx: (Math.random() - .5) * 60, vy: vy ?? 0,
+      a: Math.random() * 6.28, sleep: 0, out: false, pic: sprite(null, r)};
+    const url = `/api/cover?p=${encodeURIComponent(song.p)}&f=${encodeURIComponent(song.f)}&s=${Math.round(R * 2.3 * dpr)}`;
+    const im = new Image(); im.decoding = 'async';
+    im.onload = () => { b.pic = sprite(im, b.r); draw(); };
+    im.src = url;
+    bodies.push(b);
+    return b;
+  }
+  // too many, or piled too high: the oldest fall out through the floor
+  function trim(){
+    let live = bodies.filter(b => !b.out);
+    const cap = capacity();
+    while(live.length > cap){ live[0].out = true; live.shift(); }
+    const top = live.reduce((m, b) => b.sleep > 30 ? Math.min(m, b.y - b.r) : m, Infinity);
+    if(top < R * 0.8 && live.length) live[0].out = true;
+    if(bodies.some(b => b.out)) for(const b of bodies) b.sleep = 0;
+  }
+  async function fill(){
+    loading = true;
+    try{
+      const list = await fetch('/api/pile?n=' + Math.max(1, capacity())).then(r => r.json());
+      bodies = [];
+      const songs = (list || []).reverse(); // oldest first, at the bottom
+      let x = R, y = H - R;
+      for(const s of songs){
+        add(s, x, y, 0); x += R * 2.1;
+        if(x > W - R){ x = R + Math.random() * R; y -= R * 1.8; }
+      }
+      for(let i = 0; i < 360 && !settled(); i++) step(); // settle before showing: no work on every open
+      trim(); draw(); kick();
+    }catch(e){}
+    loading = false;
+  }
+  const settled = () => bodies.every(b => b.sleep > 30 && !b.out);
+
+  function step(){
+    const dt = STEP;
+    for(const b of bodies){
+      if(b.sleep > 30 && !b.out) continue;
+      b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+      b.a += b.vx / b.r * dt;
+    }
+    // neighbours through a grid of cells as wide as the biggest disc
+    const cell = R * 2.4, cols = Math.ceil(W / cell) + 1, grid = new Map();
+    for(const b of bodies){
+      if(b.out) continue;
+      const k = Math.floor(b.y / cell) * cols + Math.floor(b.x / cell);
+      const l = grid.get(k); if(l) l.push(b); else grid.set(k, [b]);
+    }
+    for(let it = 0; it < ITER; it++){
+      for(const b of bodies){
+        if(b.out) continue;
+        const cx = Math.floor(b.x / cell), cy = Math.floor(b.y / cell);
+        for(let oy = -1; oy <= 1; oy++) for(let ox = -1; ox <= 1; ox++){
+          const l = grid.get((cy + oy) * cols + cx + ox); if(!l) continue;
+          for(const o of l){
+            if(o === b || o.x < b.x || (o.x === b.x && o.y <= b.y)) continue; // each pair once
+            const dx = o.x - b.x, dy = o.y - b.y, rr = b.r + o.r, d2 = dx * dx + dy * dy;
+            if(d2 >= rr * rr || d2 === 0) continue;
+            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, push = (rr - d) / 2;
+            const bs = b.sleep > 30, os = o.sleep > 30;
+            if(bs && os) continue;
+            if(push > .6){ if(bs) b.sleep = 0; if(os) o.sleep = 0; }
+            const kb = bs ? 0 : os ? 2 : 1, ko = os ? 0 : bs ? 2 : 1;
+            b.x -= nx * push * kb; b.y -= ny * push * kb; o.x += nx * push * ko; o.y += ny * push * ko;
+            const vn = (o.vx - b.vx) * nx + (o.vy - b.vy) * ny;
+            if(vn < 0){
+              const j = -(1 + BOUNCE) * vn / 2;
+              if(!bs){ b.vx -= j * nx; b.vy -= j * ny; b.vx *= .985; }
+              if(!os){ o.vx += j * nx; o.vy += j * ny; o.vx *= .985; }
+            }
+          }
+        }
+      }
+      for(const b of bodies){
+        if(b.out) continue;
+        if(b.x < b.r){ b.x = b.r; b.vx = Math.abs(b.vx) * BOUNCE; }
+        if(b.x > W - b.r){ b.x = W - b.r; b.vx = -Math.abs(b.vx) * BOUNCE; }
+        if(b.y > H - b.r){ b.y = H - b.r; if(b.vy > 0) b.vy = -b.vy * BOUNCE; b.vx *= .9; }
+      }
+    }
+    for(let i = bodies.length - 1; i >= 0; i--){
+      const b = bodies[i];
+      if(b.out){ if(b.y - b.r > H) bodies.splice(i, 1); continue; }
+      if(b.sleep > 30) continue;
+      if(b.vx * b.vx + b.vy * b.vy < 400){ if(++b.sleep > 30){ b.vx = b.vy = 0; } } else b.sleep = 0;
+    }
+  }
+  function draw(){
+    if(!on) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    for(const b of bodies){
+      ctx.setTransform(dpr, 0, 0, dpr, b.x * dpr, b.y * dpr);
+      ctx.rotate(b.a);
+      ctx.drawImage(b.pic, -b.r, -b.r, b.r * 2, b.r * 2);
+    }
+  }
+  function frame(t){
+    raf = 0;
+    if(!on) return;
+    acc += Math.min(0.05, (t - (last || t)) / 1000); last = t;
+    while(acc >= STEP){ step(); acc -= STEP; }
+    if(bodies.some(b => !b.out && b.sleep > 30) && !bodies.some(b => b.out)) trim();
+    draw();
+    if(!settled() || bodies.some(b => b.out)) raf = requestAnimationFrame(frame);
+    else last = 0;
+  }
+  function kick(){
+    if(!on || raf) return;
+    if(calmNow()){ for(let i = 0; i < 600 && (!settled() || bodies.some(b => b.out)); i++) step(); draw(); return; }
+    last = 0; acc = 0; raf = requestAnimationFrame(frame);
+  }
+  function stop(){ if(raf) cancelAnimationFrame(raf); raf = 0; }
+
+  // a song was saved: it drops in from the top
+  function saved(song){
+    if(!on) return;
+    add(song);
+    trim(); kick();
+  }
+  // pointing at a disc shows its song; tapping it makes it hop
+  const hit = e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    for(let i = bodies.length - 1; i >= 0; i--){ const b = bodies[i]; if(!b.out && (b.x - x) ** 2 + (b.y - y) ** 2 < b.r * b.r) return b; }
+  };
+  function showTip(b){
+    if(!b){ tip.classList.remove('on'); cv.style.cursor = ''; return; }
+    tip.textContent = b.song.t + (b.song.a ? ' · ' + b.song.a : '');
+    const r = cv.getBoundingClientRect();
+    tip.style.left = Math.min(innerWidth - 12, Math.max(12, r.left + b.x)) + 'px';
+    tip.style.top = (r.top + b.y - b.r - 8) + 'px';
+    tip.classList.add('on'); cv.style.cursor = 'pointer';
+  }
+  cv.addEventListener('pointermove', e => { if(e.pointerType === 'mouse') showTip(hit(e)); });
+  cv.addEventListener('pointerleave', () => showTip(null));
+  cv.addEventListener('pointerdown', e => {
+    const b = hit(e); showTip(b); if(!b) return;
+    if(e.pointerType !== 'mouse'){ clearTimeout(showTip.t); showTip.t = setTimeout(() => showTip(null), 2200); }
+    if(calmNow()) return;
+    b.vy = -650 - Math.random() * 250; b.vx = (Math.random() - .5) * 300; b.sleep = 0;
+    for(const o of bodies) o.sleep = 0;
+    kick();
+  });
+
+  let pending = 0;
+  const later = () => { if(!pending) pending = requestAnimationFrame(() => { pending = 0; resize(); }); };
+  addEventListener('resize', later);
+  new ResizeObserver(later).observe($('.wrap'));
+  document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else kick(); });
+  return {
+    set(show){ if(wanted !== show){ wanted = show; later(); } },
+    saved, refill(){ if(on){ on = false; resize(); } },
+  };
+})();
 
 let es = null, hiddenByApp = false;
 // Android: the app tells the page when it goes out of sight, so mp3mkr can stop when nothing needs it
@@ -1126,6 +1390,7 @@ function connect(){
   es.addEventListener('log', e => logLine(JSON.parse(e.data)));
   es.addEventListener('logs', e => { $('#log').textContent = ''; (JSON.parse(e.data) || []).forEach(x => logLine(x, true)); });
   es.addEventListener('toast', e => toast(JSON.parse(e.data)));
+  es.addEventListener('saved', e => pile.saved(JSON.parse(e.data)));
   const me = es;
   es.onerror = () => { me.close(); if(es === me) es = null; if(stopped || hiddenByApp) return; set($('#heroKicker'), '<i class="dot bad"></i>Not running'); setTimeout(connect, 3000); };
 }

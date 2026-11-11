@@ -1,4 +1,4 @@
-//go:build !android_app
+//go:build !android_app && !lite
 
 package main
 
