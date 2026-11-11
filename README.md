@@ -7,7 +7,7 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Songs come from YouTube, in the explicit version when there is one.
 - Title, artist, album, track number, year, genre and cover art are written into each file.
 - Songs removed from the playlist are removed from the folder (can be turned off).
-- File names follow a pattern you type, for example `ar - t` → `Artist - Title.mp3`.
+- File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
 - Downloads can be paused and resumed.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.

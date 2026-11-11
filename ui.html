@@ -171,10 +171,6 @@ body.solo .hero h1{font-size:30px}
 .card .t{margin-top:10px;font-weight:620;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m.warn{color:var(--warn)} .card .m.bad{color:var(--bad)}
-.card.add-card .cv{background:transparent;border:1.5px dashed var(--line2);box-shadow:none;display:grid;place-items:center;color:var(--mute);transition:all .3s var(--ease)}
-@media (hover:hover){.card.add-card:hover .cv{border-color:var(--text2);color:var(--text);transform:translateY(-4px)}}
-.card.add-card .cv svg{width:30px;height:30px;stroke-width:1.5;transition:transform .4s var(--spring)}
-@media (hover:hover){.card.add-card:hover .cv svg{transform:rotate(90deg)}}
 
 /* drawer */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.36);opacity:0;pointer-events:none;transition:opacity .35s;z-index:40;will-change:opacity}
@@ -339,7 +335,13 @@ body.locked{overflow:hidden}
 .example{color:var(--mute);font-size:12px;font-family:"Geist Mono",ui-monospace,monospace}
 .set.col{flex-direction:column;align-items:stretch;gap:10px}
 .tpl{display:flex;align-items:center;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sunken);transition:border-color .2s,box-shadow .2s}
-.tpl:focus-within{border-color:var(--text2);box-shadow:0 0 0 4px var(--ring)}
+.tpl:focus-within{border-color:var(--text2)}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.preset{height:30px;padding:0 11px;border-radius:8px;background:var(--sunken);font-size:12.5px;color:var(--text2);box-shadow:inset 0 0 0 1px transparent;transition:background .2s,color .2s,box-shadow .2s,transform .15s var(--ease);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preset.on{color:var(--text);background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--text)}
+.preset:active{transform:scale(.96)}
+@media (hover:hover){.preset:hover{color:var(--text)}}
+.sub{font-size:12px;font-weight:600;color:var(--mute);margin-top:4px}
 .tpl input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:14px "Geist Mono",ui-monospace,monospace;height:100%}
 .tpl.bad{border-color:var(--bad)}
 .preview{font-size:12.5px;color:var(--text2);min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -409,7 +411,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   </section>
   <div class="tools" id="tools"></div>
 
-  <div class="section rise" style="--d:2"><h2>Playlists</h2></div>
+  <div class="section rise" id="plHead" style="--d:2"><h2>Playlists</h2></div>
   <div class="grid" id="grid"></div>
 
   <div class="log rise" style="--d:3" id="logBox">
@@ -463,7 +465,9 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
       <div class="set"><div class="tx"><b>Downloads at once</b></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
     </div>
     <div class="pane">
-      <div class="set col"><div class="tx"><b>File names</b><span>Type a pattern. Tap a code to add it.</span></div>
+      <div class="set col"><div class="tx"><b>File names</b><span>Pick one, or type your own pattern below.</span></div>
+        <div class="presets" id="presets"></div>
+        <div class="sub">Own pattern</div>
         <label class="tpl" id="tplBox"><input id="tpl" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="t"></label>
         <div class="preview" id="nameEx"></div>
         <div class="codes" id="codes"></div>
@@ -662,8 +666,7 @@ function renderHero(ps){
     sub = esc(`${plural(ps.length, 'playlist')} · ${plural(songs, 'song')} on disk`);
   } else {
     kicker = 'Welcome'; title = 'Mirror playlists to your MP3 player';
-    sub = 'From Apple Music, Spotify or YouTube Music, with tags and covers.';
-    cta = `<button class="btn solid" data-hero="add">${icon('plus')}Add your first playlist</button>`;
+    sub = 'From Apple Music, Spotify or YouTube Music, with tags and covers. Press Add playlist at the top to start.';
   }
   const mode = (syncing.length ? (S.paused ? 'paused' : 'sync') : n ? 'out' : solo ? 'solo' : ps.some(p => p.error) ? 'err' : ps.length ? 'ok' : 'new') + ':' + (focus ? focus.id : '') + ':' + (solo ? (solo.state || '') + (solo.error ? 'e' : '') + changes(solo) : '');
   if(hero._mode !== undefined && hero._mode !== mode){ fadeIn(hero.querySelector('.body')); fadeIn($('#heroBig')); }
@@ -684,8 +687,8 @@ function render(){
     cards.delete(id); el.classList.add('leave');
     setTimeout(() => flip(grid, () => el.remove()), calm() ? 0 : 340);
   }
-  const live = [...grid.children].filter(c => !c.classList.contains('leave') && !c.classList.contains('add-card'));
-  const changed = live.length !== ps.length || ps.some((p, i) => live[i] !== cards.get(p.id)) || !grid.querySelector('.add-card');
+  const live = [...grid.children].filter(c => !c.classList.contains('leave'));
+  const changed = live.length !== ps.length || ps.some((p, i) => live[i] !== cards.get(p.id));
   const place = () => {
     ps.forEach((p, i) => {
       let el = cards.get(p.id);
@@ -693,17 +696,12 @@ function render(){
       const at = [...grid.children].filter(c => !c.classList.contains('leave'))[i];
       if(at !== el) grid.insertBefore(el, at || null);
     });
-    let a = grid.querySelector('.add-card');
-    if(!a){
-      a = document.createElement('div'); a.className = 'card add-card'; a.tabIndex = 0; a.style.setProperty('--i', ps.length);
-      a.innerHTML = `<div class="cv">${icon('plus')}</div><div class="t" style="color:var(--text2)">Add playlist</div><div class="m">${S.os === 'android' ? 'Paste or share a link' : 'Paste or drop a link'}</div>`;
-    }
-    if(grid.lastElementChild !== a) grid.append(a);
   };
   if(changed) flip(grid, place);
   ps.forEach(p => updateCard(cards.get(p.id), p));
 
   document.body.classList.toggle('solo', ps.length === 1);
+  $('#plHead').hidden = !ps.length;
   const {n, syncing} = renderHero(ps);
   const t = S.tools || {}, tb = $('#tools');
   tb.className = 'tools' + (t.error ? ' show bad' : t.status ? ' show' : '');
@@ -826,7 +824,6 @@ $('#rmKeep').onclick = doRemove(false); $('#rmDel').onclick = doRemove(true); $(
 // ---------- grid & hero actions
 $('#grid').addEventListener('click', e => {
   const card = e.target.closest('.card'); if(!card) return;
-  if(card.classList.contains('add-card')){ openAdd(); return; }
   const b = e.target.closest('button[data-act=sync]');
   if(b){ e.stopPropagation(); api('sync', {id: card.dataset.id}).catch(err => toast(err.message)); return; }
   openDrawer(card.dataset.id);
@@ -835,8 +832,7 @@ $('#grid').addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.c
 $('#heroCta').addEventListener('click', e => {
   const b = e.target.closest('[data-hero]'); if(!b) return;
   const id = (S.playlists || [])[0] && S.playlists.length === 1 ? S.playlists[0].id : undefined;
-  if(b.dataset.hero === 'add') openAdd();
-  else if(b.dataset.hero === 'songs') openDrawer(id);
+  if(b.dataset.hero === 'songs') openDrawer(id);
   else if(b.dataset.hero === 'pause' || b.dataset.hero === 'resume') setPause(b.dataset.hero === 'pause');
   else if(b.dataset.hero === 'folder') api('open', {id}).catch(err => toast(err.message));
   else api('sync', id ? {id} : {}).catch(err => toast(err.message));
@@ -935,8 +931,16 @@ function expandTpl(tpl){
   out = out.replace(/[<>"?*]/g, '').replace(/[:/\\|]/g, '-');
   return found ? out : null;
 }
+const PRESETS = ['t', 'ar - t', 'n t', 'n ar - t', 'a - tn t'];
+$('#presets').innerHTML = PRESETS.map(p => `<button class="preset" type="button" data-p="${esc(p)}">${esc(expandTpl(p))}</button>`).join('');
+$('#presets').addEventListener('click', e => {
+  const b = e.target.closest('.preset'); if(!b) return;
+  $('#tpl').value = b.dataset.p; showTpl(); saveTpl(true);
+});
 function showTpl(){
   const v = $('#tpl').value, ex = expandTpl(v.trim() || 't');
+  const norm = v.trim().replace(/\s+/g, ' ') || 't';
+  document.querySelectorAll('#presets .preset').forEach(b => b.classList.toggle('on', b.dataset.p === norm));
   $('#tplBox').classList.toggle('bad', !ex); $('#nameEx').classList.toggle('bad', !ex);
   if(ex) set($('#nameEx'), `<b>${esc(ex)}</b>.mp3`); else set($('#nameEx'), 'Use at least one code, like t for the title');
   return ex;

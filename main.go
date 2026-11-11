@@ -710,6 +710,17 @@ func openPath(p string) {
 
 // ---------------------------------------------------------------- HTTP helpers
 
+func urlExists(u string) bool {
+	req, _ := http.NewRequest("HEAD", u, nil)
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		return true // offline: keep it, the picture shows once there is a connection
+	}
+	resp.Body.Close()
+	return resp.StatusCode == 200
+}
+
 func httpGet(u string, hdr map[string]string) ([]byte, error) {
 	var last error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -1302,7 +1313,7 @@ func fetchYouTube(u string) (*fetched, error) {
 	}
 	f := &fetched{Name: d.Title}
 	if n := len(d.Thumbnails); n > 0 {
-		f.Cover = d.Thumbnails[n-1].URL
+		f.Cover = ytCover(d.Thumbnails[n-1].URL)
 	}
 	seen := map[string]bool{}
 	for _, e := range d.Entries {
@@ -1322,13 +1333,30 @@ func fetchYouTube(u string) (*fetched, error) {
 		}
 		title = cleanVideoTitle(title)
 		t := Track{ID: e.ID, YTID: e.ID, Title: title, Artist: artist, DurMs: int(e.Duration * 1000), Index: len(f.Tracks)}
-		t.Cover = "https://i.ytimg.com/vi/" + e.ID + "/hqdefault.jpg"
+		t.Cover = "https://i.ytimg.com/vi/" + e.ID + "/hq720.jpg"
+		if f.Cover == "" {
+			f.Cover = t.Cover
+		}
 		f.Tracks = append(f.Tracks, t)
 	}
 	if len(f.Tracks) == 0 {
 		return nil, errors.New("no videos found in playlist")
 	}
+	if strings.HasSuffix(f.Cover, "/hq720.jpg") && !urlExists(f.Cover) {
+		f.Cover = strings.TrimSuffix(f.Cover, "hq720.jpg") + "mqdefault.jpg"
+	}
 	return f, nil
+}
+
+var reYTThumb = regexp.MustCompile(`^https://i\d?\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/`)
+
+// ytCover swaps YouTube's 4:3 preview images (black bars, often squeezed) for
+// the widescreen one, which crops cleanly to a square.
+func ytCover(u string) string {
+	if m := reYTThumb.FindStringSubmatch(u); m != nil {
+		return "https://i.ytimg.com/vi/" + m[1] + "/hq720.jpg"
+	}
+	return u
 }
 
 var reVideoJunk = regexp.MustCompile(`(?i)\s*[\(\[](official[^\)\]]*|[^\)\]]*lyrics?( video)?|audio|hd|hq|4k|mv|m/v|visuali[sz]er|video|clip officiel|videoclip)[\)\]]`)
@@ -2361,6 +2389,9 @@ func (r *syncRun) cover(u string) []byte {
 		return b
 	}
 	b, err := httpGet(u, nil)
+	if (err != nil || len(b) < 100) && strings.HasSuffix(u, "/hq720.jpg") {
+		b, err = httpGet(strings.TrimSuffix(u, "hq720.jpg")+"mqdefault.jpg", nil) // older videos: smaller, but no bars
+	}
 	if err != nil || len(b) < 100 {
 		b = nil
 	}
@@ -2552,7 +2583,8 @@ func renameToTitles(dir string, tracks []Track, man *Manifest, redo map[string]b
 			continue
 		}
 		e := man.Tracks[m.id]
-		if os.Rename(filepath.Join(dir, m.tmp), filepath.Join(dir, m.to)) == nil {
+		_, taken := os.Lstat(filepath.Join(dir, m.to)) // a file that could not be moved away keeps its name
+		if taken != nil && os.Rename(filepath.Join(dir, m.tmp), filepath.Join(dir, m.to)) == nil {
 			e.File = m.to
 			n++
 		} else if os.Rename(filepath.Join(dir, m.tmp), filepath.Join(dir, m.from)) != nil {

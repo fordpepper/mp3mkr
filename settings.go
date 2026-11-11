@@ -178,6 +178,9 @@ func scheduler() {
 		daily := s.DailyAt != "" && cfg.LastDaily != today && time.Now().Format("15:04") >= s.DailyAt
 		every := s.EveryMin > 0 && time.Since(cfg.LastAuto) >= time.Duration(s.EveryMin)*time.Minute
 		mu.Unlock()
+		if !s.Background && !windowOpen() && !noBrowser {
+			daily, every = false, false // closed and not meant to check while closed (e.g. an old alarm)
+		}
 		if !daily && !every {
 			once.Do(func() { close(firstTick) })
 			continue

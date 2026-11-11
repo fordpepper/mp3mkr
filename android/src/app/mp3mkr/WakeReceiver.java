@@ -13,6 +13,10 @@ public class WakeReceiver extends BroadcastReceiver {
             l.acquire(60 * 1000L);
             return;
         }
+        if (!SyncService.wantsChecks(c)) { // switched off since the alarm was set
+            SyncService.setAlarm(c, 0);
+            return;
+        }
         SyncService.start(c, true);
     }
 }
