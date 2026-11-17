@@ -279,6 +279,9 @@ pub struct MEntry {
     pub genre: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tagged: bool,
+    /// the song search version that found it (0: before 2.1)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub m: i64,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -449,11 +452,16 @@ pub static LOG_RING: LazyLock<Mutex<Vec<BTreeMap<&'static str, String>>>> = Lazy
 pub static LOG_FILE: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
 const LOG_KEEP: usize = 3000;
 
+/// Off in the terminal version: the log is shown in its own view instead.
+pub static LOG_STDERR: AtomicBool = AtomicBool::new(true);
+
 pub fn log_line(s: String) {
     use std::io::Write;
     let now = local_now();
     let line = format!("{} {}\n", now.strftime("%Y/%m/%d %H:%M:%S"), s);
-    let _ = std::io::stderr().write_all(line.as_bytes());
+    if LOG_STDERR.load(Ordering::Relaxed) {
+        let _ = std::io::stderr().write_all(line.as_bytes());
+    }
     if let Some(f) = LOG_FILE.get() {
         let _ = f.lock().unwrap().write_all(line.as_bytes());
     }

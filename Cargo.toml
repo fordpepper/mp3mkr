@@ -1,6 +1,6 @@
 [package]
 name = "mp3mkr"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 publish = false
 
@@ -9,6 +9,7 @@ default = []
 lite = []      # no helper programs inside; downloaded to the temp folder
 server = []    # shared in the local network by default
 bundle = []    # helper programs built in (MP3MKR_TOOLS = path of tools.tar.xz)
+terminal = [] # the terminal version: no page opened, a console program on Windows
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -22,6 +23,8 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 sha2 = "0.10"
 getrandom = "0.2"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+crossterm = { version = "0.28", default-features = false, features = ["events", "windows", "bracketed-paste"] }
+unicode-width = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

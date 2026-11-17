@@ -30,6 +30,7 @@ pub fn snapshot() -> Value {
         "home": platform::home_dir(),
         "version": VERSION,
         "server": server_mode(),
+        "terminal": crate::terminal_host(),
         "autoWorkers": crate::state::auto_workers(),
     })
 }

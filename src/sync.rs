@@ -185,6 +185,46 @@ fn list_or_none(v: Vec<String>) -> Option<Vec<String>> {
 pub struct Job {
     pub t: Mutex<Track>,
     pub ok: AtomicBool,
+    /// a song already there, found by an older search (its YouTube id): looked at again
+    pub old: String,
+    /// other good uploads of the song, best first: tried when YouTube refuses one
+    pub alts: Mutex<Vec<String>>,
+}
+
+impl Job {
+    fn new(t: Track, old: String) -> Arc<Job> {
+        Arc::new(Job { t: Mutex::new(t), ok: AtomicBool::new(false), old, alts: Mutex::new(Vec::new()) })
+    }
+}
+
+/// yt-dlp's message, said plainly where it is a known one.
+fn plain_error(msg: &str) -> String {
+    let m = msg.to_lowercase();
+    if m.contains("please sign in") || m.contains("not a bot") {
+        return "YouTube wants this computer to sign in, usually after many downloads in a short time. Try again in an hour".into();
+    }
+    if m.contains("age") && (m.contains("restricted") || m.contains("confirm your age")) {
+        return "YouTube only shows this upload to signed-in adults (age limit)".into();
+    }
+    if m.contains("video unavailable") || m.contains("not available") {
+        return "this upload is not available (removed, private or blocked in this country)".into();
+    }
+    if m.contains("http error 403") {
+        return "YouTube refused the download for a moment (HTTP 403)".into();
+    }
+    // the advice about cookies does not apply to mp3mkr
+    match msg.find(" Use --cookies") {
+        Some(i) => msg[..i].trim().to_string(),
+        None => msg.to_string(),
+    }
+}
+
+/// Download errors that another try of the same upload will not fix.
+fn refused(err: &str) -> bool {
+    let e = err.to_lowercase();
+    ["sign in", "signed-in", "age limit", "not available", "age-restricted", "age restricted", "inappropriate", "unavailable", "private video", "has been removed", "copyright", "blocked", "not available", "members-only", "premium"]
+        .iter()
+        .any(|w| e.contains(w))
 }
 
 struct DlStat {
@@ -208,6 +248,7 @@ pub struct RunSt {
     pub paused: bool,
     paused_at: Instant,
     procs: HashSet<u32>,  // running downloads (process ids)
+    replace: Vec<Arc<Job>>, // songs already there that get a better version
     halted: HashSet<u32>, // stopped by a pause: their songs go back in the queue
 }
 
@@ -335,6 +376,17 @@ fn unregister(r: &SyncRun) {
     }
 }
 
+/// Stops every running download (mp3mkr is quitting).
+pub fn kill_all() {
+    let list: Vec<Arc<SyncRun>> = RUNS.lock().unwrap().values().cloned().collect();
+    for r in list {
+        let pids: Vec<u32> = r.lock().procs.iter().copied().collect();
+        for pid in pids {
+            platform::kill_tree(pid);
+        }
+    }
+}
+
 /// Pauses or resumes every download.
 pub fn pause_all(on: bool) {
     let on = on && busy_now();
@@ -455,6 +507,24 @@ fn sync_inner(id: &str) {
     }
     save_manifest(&dir, &mut man);
 
+    // songs found by an older song search get one more look (an improved search
+    // may find the studio version where an older one took a live or cover version)
+    let new_ids: HashSet<String> = added.iter().map(|t| t.id.clone()).collect();
+    let mut recheck: Vec<(Track, String)> = Vec::new();
+    if p.service != "youtube" {
+        let mut seen = HashSet::new();
+        for t in &f.tracks {
+            if new_ids.contains(&t.id) || !seen.insert(t.id.clone()) {
+                continue;
+            }
+            if let Some(e) = man.tracks.get(&t.id) {
+                if e.m < sources::MATCHER && !e.yt.is_empty() && dir.join(&e.file).exists() {
+                    recheck.push((t.clone(), e.yt.clone()));
+                }
+            }
+        }
+    }
+
     let r = Arc::new(SyncRun {
         id: id.to_string(),
         dir: dir.clone(),
@@ -477,13 +547,26 @@ fn sync_inner(id: &str) {
             paused_at: Instant::now(),
             procs: HashSet::new(),
             halted: HashSet::new(),
+            replace: Vec::new(),
         }),
         resume: Condvar::new(),
     });
     register(&r);
-    if !added.is_empty() {
-        let todo: Vec<Arc<Job>> = added.into_iter().map(|t| Arc::new(Job { t: Mutex::new(t), ok: AtomicBool::new(false) })).collect();
-        logf!("Sync {}: step 2 of 3, finding {} song(s) on YouTube", f.name, todo.len());
+    if !added.is_empty() || !recheck.is_empty() {
+        let n_new = added.len();
+        let mut todo: Vec<Arc<Job>> = added.into_iter().map(|t| Job::new(t, String::new())).collect();
+        let n_old = recheck.len();
+        todo.extend(recheck.into_iter().map(|(t, old)| Job::new(t, old)));
+        if n_old > 0 {
+            logf!(
+                "Sync {}: step 2 of 3, finding {} song(s) on YouTube, and looking at {} older match(es) once more with the improved search",
+                f.name,
+                n_new,
+                n_old
+            );
+        } else {
+            logf!("Sync {}: step 2 of 3, finding {} song(s) on YouTube", f.name, n_new);
+        }
         let matched = find_songs(&r, &p, todo);
         if !matched.is_empty() {
             let workers = cur().workers();
@@ -502,6 +585,22 @@ fn sync_inner(id: &str) {
             if !failed.is_empty() && !quitting() {
                 // YouTube often fails for a moment (403): one more round
                 logf!("  retrying {} song(s)…", failed.len());
+                // refused uploads (sign-in, age limit, removed): the next best one instead
+                for j in &failed {
+                    let err = j.t.lock().unwrap().err.clone();
+                    if !refused(&err) {
+                        continue;
+                    }
+                    let next = {
+                        let mut a = j.alts.lock().unwrap();
+                        (!a.is_empty()).then(|| a.remove(0))
+                    };
+                    if let Some(alt) = next {
+                        let mut t = j.t.lock().unwrap();
+                        logf!("  {} - {}: youtu.be/{} cannot be downloaded, trying youtu.be/{}", t.artist, t.title, t.ytid, alt);
+                        t.ytid = alt;
+                    }
+                }
                 std::thread::sleep(Duration::from_secs(5));
                 r.lock().retries = true;
                 failed = download_all(&r, &failed, 2);
@@ -510,6 +609,11 @@ fn sync_inner(id: &str) {
             let _ = std::fs::remove_dir_all(&tmp);
             for j in failed {
                 let t = j.t.lock().unwrap();
+                if !j.old.is_empty() {
+                    // the song that was there stays; it is looked at again next time
+                    logf!("  kept the older version of {} - {} (the better one failed: {})", t.artist, t.title, t.err);
+                    continue;
+                }
                 let line = format!("{} - {}: {}", t.artist, t.title, t.err);
                 logf!("  ✗ {} - {}: {}", t.artist, t.title, t.err);
                 r.lock().failed.push(line);
@@ -605,6 +709,39 @@ fn dur_diff(want: i64, got: i64) -> String {
 }
 
 /// Fills in song details and finds each song on YouTube, 8 at a time.
+/// Looks at a song found by an older search: queued for download when the new
+/// search finds a clearly better version, otherwise only marked as looked at.
+fn recheck_one(r: &Arc<SyncRun>, j: &Arc<Job>, t: Track) {
+    let mark = |r: &Arc<SyncRun>| {
+        if let Some(e) = r.lock().man.tracks.get_mut(&t.id) {
+            e.m = sources::MATCHER;
+        }
+    };
+    match sources::match_scored(&t) {
+        Ok(m) if sources::better_than_old(&m, &j.old) => {
+            let kind = if m.best.video { "video" } else { "song" };
+            logf!(
+                "  ↻ {} - {}: a better version: YouTube {kind} \"{}\" by {} ({}, {}) youtu.be/{} instead of youtu.be/{}",
+                t.artist,
+                t.title,
+                m.best.title,
+                m.best.artist,
+                mmss(m.best.dur),
+                dur_diff(t.dur_ms / 1000, m.best.dur),
+                m.best.id,
+                j.old
+            );
+            let mut t = t;
+            t.ytid = m.best.id.clone();
+            *j.t.lock().unwrap() = t;
+            *j.alts.lock().unwrap() = m.alternatives();
+            r.lock().replace.push(j.clone());
+        }
+        Ok(_) => mark(r),
+        Err(_) => {} // no answer now: next time
+    }
+}
+
 fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Job>> {
     let n = todo.len() as i64;
     set_state(&r.id, |p| {
@@ -638,13 +775,19 @@ fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Jo
                     sources::enrich_search(&mut t, yt);
                 }
             }
+            if !j.old.is_empty() {
+                recheck_one(&r, &j, t);
+                set_state(&r.id, |p| p.done += 1);
+                continue;
+            }
             let mut m = sources::YtResult::default();
             let mut err = None;
             if t.ytid.is_empty() {
-                match sources::match_youtube(&t) {
+                match sources::match_scored(&t) {
                     Ok(x) => {
-                        t.ytid = x.id.clone();
-                        m = x;
+                        t.ytid = x.best.id.clone();
+                        *j.alts.lock().unwrap() = x.alternatives();
+                        m = x.best;
                     }
                     Err(e) => err = Some(e),
                 }
@@ -690,6 +833,8 @@ fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Jo
         let _ = h.join();
     }
     let mut v = std::mem::take(&mut *out.lock().unwrap());
+    let better = std::mem::take(&mut r.lock().replace);
+    v.extend(better);
     v.sort_by_key(|j| j.t.lock().unwrap().index);
     v
 }
@@ -982,6 +1127,7 @@ fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSe
         if msg.is_empty() {
             msg = "download failed".into();
         }
+        msg = plain_error(&msg);
         for j in js {
             j.t.lock().unwrap().err = format!("download: {msg}");
             failed.push(j.clone());
@@ -1027,11 +1173,6 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
         let mut g = r.lock();
         let file = unique_name(&sanitize(&file_base(&track_info(&t, r.total, &r.name))), &g.used);
         g.used.insert(file.to_lowercase());
-        if let Some(old) = g.man.tracks.get(&t.id) {
-            if old.file != file {
-                let _ = std::fs::remove_file(r.dir.join(&old.file));
-            }
-        }
         file
     };
     let res = encode_mp3(&t, path, cover_path.as_deref(), &r.dir.join(&file), &t.ytid);
@@ -1049,6 +1190,13 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
             j.t.lock().unwrap().err.clear();
             {
                 let mut g = r.lock();
+                // a song that was there before (another version): only now its old file goes
+                if let Some(old) = g.man.tracks.get(&t.id).map(|e| e.file.clone()) {
+                    if old != file {
+                        let _ = std::fs::remove_file(r.dir.join(&old));
+                        g.used.remove(&old.to_lowercase());
+                    }
+                }
                 let mut e = MEntry {
                     file: file.clone(),
                     title: t.title.clone(),
@@ -1056,6 +1204,7 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
                     dur: t.dur_ms / 1000,
                     yt: t.ytid.clone(),
                     tagged: true,
+                    m: sources::MATCHER,
                     ..Default::default()
                 };
                 merge_meta(&mut e, &t);

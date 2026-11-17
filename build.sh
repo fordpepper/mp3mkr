@@ -9,15 +9,17 @@
 #   mp3mkr-linux-lite.tar.gz, mp3mkr-windows-lite.exe, nothing built in: the tools are
 #   mp3mkr-macos-lite-apple-silicon.zip, -intel.zip   downloaded to the temp folder
 #   mp3mkr-android.apk                                Android (arm64)
+#   mp3mkr-terminal-linux-x64, -arm64, -windows.exe,  only the terminal, helper programs
+#   -macos-apple-silicon, -macos-intel                built in
 #
 #   ./build.sh            build everything (downloads the helper programs the first time)
-#   ./build.sh linux      build one: linux, windows, macos, server, lite or android
+#   ./build.sh linux      build one: linux, windows, macos, server, lite, terminal or android
 #   ./build.sh --refresh  fetch the newest helper programs, then build
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$HOME/.local/opt/zig:$PATH"
 REFRESH=; [ "$1" = "--refresh" ] && { REFRESH=1; shift; }
-TARGETS=${*:-linux windows macos server lite android}
+TARGETS=${*:-linux windows macos server lite terminal android}
 export MP3MKR_VERSION=${MP3MKR_VERSION:-dev}
 get() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --speed-limit 2000 --speed-time 30 -o "$@"; }
 
@@ -137,10 +139,22 @@ for t in $TARGETS; do
         rm -f dist/mp3mkr-macos-lite-$2.zip
         macapp zip build/mac-$2/mp3mkr.app dist/mp3mkr-macos-lite-$2.zip
       done ;;
+    terminal) # only the terminal, for every system; tools built in
+      need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
+      need assets/linux_arm64 && fetch assets/linux_arm64 yt-dlp_linux_aarch64.zip aarch64-unknown-linux-gnu linux-arm64
+      need assets/windows_amd64 && fetch assets/windows_amd64 yt-dlp_win.zip x86_64-pc-windows-msvc windows
+      need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
+      need assets/darwin_amd64 && fetch assets/darwin_amd64 yt-dlp_macos.zip x86_64-apple-darwin macos-amd64
+      echo "building the terminal versions…"
+      build x86_64-unknown-linux-musl terminal dist/mp3mkr-terminal-linux-x64 assets/linux_amd64
+      build aarch64-unknown-linux-musl terminal dist/mp3mkr-terminal-linux-arm64 assets/linux_arm64
+      build x86_64-pc-windows-gnu terminal dist/mp3mkr-terminal-windows.exe assets/windows_amd64
+      build aarch64-apple-darwin terminal dist/mp3mkr-terminal-macos-apple-silicon assets/darwin_arm64
+      build x86_64-apple-darwin terminal dist/mp3mkr-terminal-macos-intel assets/darwin_amd64 ;;
     android)
       sh android/build-apk.sh ${REFRESH:+--refresh}
       cp dist/mp3mkr.apk dist/mp3mkr-android.apk ;;
-    *) echo "unknown target $t (linux, windows, macos, server, lite, android)"; exit 1 ;;
+    *) echo "unknown target $t (linux, windows, macos, server, lite, terminal, android)"; exit 1 ;;
   esac
 done
 ls -lh dist/

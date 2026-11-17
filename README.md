@@ -4,7 +4,9 @@ Keeps playlists from **Apple Music**, **Spotify** and **YouTube Music** as fully
 tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 
 - Paste a playlist link, pick a folder, press **Sync**.
-- Songs come from YouTube, in the explicit version when there is one.
+- Songs come from YouTube: the artist's own studio version, explicit when there is one,
+  never a live, festival, karaoke or cover version. Songs found by an older version of
+  the search are looked at once more and swapped when a clearly better one turns up.
 - Title, artist, album, track number, year, genre and cover art are written into each file.
 - Songs removed from the playlist are removed from the folder (can be turned off).
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
@@ -35,6 +37,32 @@ Everything it needs (yt-dlp, ffmpeg, a JavaScript runtime) is built in.
 `mp3mkr-windows-lite.exe`, 2–4 MB) have nothing built in. They download the tools into
 the temp folder when they start (RAM on many Linux systems), and the system clears
 them again. Not for Android: Android only runs programs that come inside the app.
+
+## Terminal version
+
+`mp3mkr-terminal-linux-x64`, `mp3mkr-terminal-linux-arm64`, `mp3mkr-terminal-windows.exe`,
+`mp3mkr-terminal-macos-apple-silicon` and `mp3mkr-terminal-macos-intel` run only in the
+terminal, with everything built in (on Linux and macOS: `chmod +x` it first, like the app).
+Started without anything after it, it shows a full-screen view:
+
+- **a** (or just paste a link) adds a playlist, **s** syncs it, **S** syncs all,
+  **Enter** shows its songs (**/** searches), **c** checks for changes, **p** pauses
+- **m** moves it to another folder, **o** opens the folder, **x** removes it
+- **,** settings (the same five tabs as the app), **l** all logs, **?** help, **q** quits
+
+Commands for scripts and servers:
+
+```
+mp3mkr-terminal-linux-x64 list                      playlists and whether they are up to date
+mp3mkr-terminal-linux-x64 add LINK [FOLDER] -sync   add a playlist and download it
+mp3mkr-terminal-linux-x64 sync [NAME…|all]          download what is new, remove what is gone
+mp3mkr-terminal-linux-x64 check · songs NAME · logs -f · remove NAME [-delete] · stop
+mp3mkr-terminal-linux-x64 preview LINK              which YouTube version each song would get
+```
+
+It uses the same playlists and settings as the app. When the app (or the server, with
+`-port 47824`) is already running, the terminal shows and drives that one. Every other
+version does the same with `-terminal`, for example `./mp3mkr-linux -terminal sync all`.
 
 ## Run it on a home server (Linux)
 

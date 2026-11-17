@@ -690,6 +690,8 @@ pub struct YtResult {
     pub dur: i64,
     pub explicit: bool,
     pub video: bool,
+    /// place in the search results (0 = first): YouTube Music lists the original first
+    pub rank: usize,
 }
 
 pub const YTM_SONGS: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
@@ -730,7 +732,8 @@ pub fn ytm_search(q: &str, params: &str) -> Result<Vec<YtResult>, String> {
     }
     let mut res = Vec::new();
     each_key(&out, "musicResponsiveListItemRenderer", &mut |m| {
-        if let Some(r) = ytm_item(&m, params) {
+        if let Some(mut r) = ytm_item(&m, params) {
+            r.rank = res.len();
             res.push(r);
         }
         res.len() < 60
@@ -800,9 +803,38 @@ fn ytm_item(m: &Value, params: &str) -> Option<YtResult> {
     Some(r)
 }
 
-const BAD_WORDS: [&str; 20] = [
+/// Words in a result's title that mark another version than the studio original,
+/// unless the playlist's song has them too.
+const BAD_WORDS: &[&str] = &[
     "clean", "radio edit", "censored", "instrumental", "karaoke", "cover", "remix", "live", "sped up", "slowed", "nightcore", "8d",
-    "reverb", "acoustic", "extended", "edit", "a cappella", "acapella", "bass boosted", "tribute",
+    "reverb", "acoustic", "extended", "edit", "a cappella", "acapella", "bass boosted", "tribute", "festival", "concert", "unplugged",
+    "session", "sessions", "in session", "live session", "tour", "rehearsal", "demo", "piano version", "orchestral", "symphonic",
+    "mashup", "medley", "lullaby", "parody", "reaction", "8 bit", "8-bit", "music box", "loop", "tutorial", "piano tutorial", "1 hour", "10 hours", "mtv", "bbc",
+    "kexp", "tiny desk", "jimmy fallon", "fallon", "snl", "grammys", "awards", "coachella", "lollapalooza", "tomorrowland",
+    "glastonbury", "rock in rio", "ultra music", "boiler room", "primavera", "wembley", "o2 arena", "arena", "stadium", "remastered live",
+    "made famous", "originally performed", "in the style of", "rendition", "remake", "re-recorded", "rerecorded", "mixed",
+];
+
+/// Not the song at all, only its music or someone playing it.
+const HEAVY_WORDS: &[&str] = &[
+    "instrumental", "karaoke", "cover", "tutorial", "piano tutorial", "8d", "nightcore", "sped up", "slowed", "reverb", "bass boosted",
+    "lullaby", "music box", "8 bit", "8-bit", "reaction", "parody", "a cappella", "acapella", "in the style of", "originally performed",
+    "made famous",
+];
+static RE_HZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{3}\s?hz\b").unwrap());
+
+/// Words in a result's album or artist that mark a live album, tribute act and the like.
+const BAD_ALBUM_WORDS: &[&str] = &[
+    "live", "festival", "concert", "tribute", "karaoke", "cover", "covers", "unplugged", "session", "sessions", "tour", "lullaby",
+    "lullabies", "instrumental", "instrumentals", "piano", "made famous", "originally performed", "in the style of", "string quartet",
+    "rockabye", "8-bit", "8 bit", "music box", "workout", "fitness", "cardio", "party hits", "kids", "mtv", "bbc", "in concert",
+    "coachella", "lollapalooza", "tomorrowland", "glastonbury", "wembley", "arena", "stadium", "symphonic", "orchestral",
+];
+
+/// Channels that upload recordings of shows, covers and the like.
+const BAD_CHANNEL_WORDS: &[&str] = &[
+    "event", "events", "festival", "festivals", "concert", "concerts", "live", "karaoke", "cover", "covers", "tribute", "session",
+    "sessions", "fancam", "fan cam", "tv", "bootleg", "bootlegs",
 ];
 
 pub fn score_result(t: &Track, r: &YtResult, clean: bool) -> f64 {
@@ -817,6 +849,12 @@ pub fn score_result(t: &Track, r: &YtResult, clean: bool) -> f64 {
                 best = best.max(score_one(t, &v, clean));
             }
         }
+        // "Song (Remix)" by "Good Vibes Event Co": filmed at a party or festival
+        let ch = r.artist.to_lowercase();
+        let lt = format!("{} {}", t.title, t.artist).to_lowercase();
+        if BAD_CHANNEL_WORDS.iter().any(|w| contains_word(&ch, w) && !contains_word(&lt, w)) {
+            best -= 1.0;
+        }
     }
     best
 }
@@ -828,13 +866,24 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
     if !a.is_empty() && !b.is_empty() {
         sim = sim.max(0.9 * similarity(&a, &b));
     }
-    let mut s = 2.0 * sim + 1.5 * artist_match(&t.artist, &r.artist);
+    // Spotify's "Title - 12\" Club Mix", "Title - 2001 Remaster"
+    if let Some((head, _)) = t.title.split_once(" - ") {
+        sim = sim.max(0.9 * similarity(head, &r.title)).max(0.9 * similarity(head, &b));
+    }
+    let am = artist_match(&t.artist, &r.artist);
+    let mut s = 2.0 * sim + 1.5 * am;
     if sim < 0.5 {
         s -= 2.0; // a different song by the same artist with a similar length
     }
+    // someone else's version (a cover, karaoke, a tribute act) often has the very
+    // same length: the artist counts more than the length
+    let known = !tokens(&first_artist(&t.artist)).is_empty() && !tokens(&r.artist).is_empty();
+    if known && am < 0.3 {
+        s -= 1.5;
+    }
     if t.dur_ms > 0 && r.dur > 0 {
         let d = (t.dur_ms as f64 / 1000.0 - r.dur as f64).abs();
-        s += if d <= 3.0 {
+        let mut pts: f64 = if d <= 3.0 {
             1.5
         } else if d <= 7.0 {
             0.9
@@ -842,9 +891,17 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
             0.2
         } else if d <= 30.0 {
             -0.5
+        } else if d <= 60.0 {
+            -1.0
         } else {
             -2.0
         };
+        // the artist's own release of the song, only in another length (an album
+        // version instead of the radio edit) beats a stranger's upload
+        if !r.video && am >= 0.8 && sim >= 0.85 {
+            pts = pts.max(-0.5);
+        }
+        s += pts;
     }
     // never a censored version when an explicit one exists (unless clean versions are wanted)
     if clean && r.explicit {
@@ -856,49 +913,131 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
     } else if t.explicit {
         s -= 0.8;
     }
-    let lt = format!("{} {}", t.title, t.album).to_lowercase();
+    let lt = format!("{} {} {}", t.title, t.album, t.artist).to_lowercase();
     let lr = r.title.to_lowercase();
     for w in BAD_WORDS {
-        if clean && (w == "clean" || w == "censored" || w == "radio edit") {
+        if clean && (*w == "clean" || *w == "censored" || *w == "radio edit") {
             continue;
         }
         if contains_word(&lr, w) && !contains_word(&lt, w) {
-            s -= 1.5;
+            s -= if HEAVY_WORDS.contains(w) { 3.0 } else { 1.5 };
+        }
+    }
+    // "Song (432Hz)": retuned
+    if RE_HZ.is_match(&lr) && !RE_HZ.is_match(&lt) {
+        s -= 3.0;
+    }
+    // "Song (David R. Fuller Mix)": someone's remix ("Original Mix" is the song itself)
+    if contains_word(&lr, "mix") && !contains_word(&lt, "mix") && !lr.contains("original mix") {
+        s -= 1.0;
+    }
+    // "New Sensation" from "Tribute to INXS", a song on "Live at Lollapalooza"
+    let la = format!("{} {}", r.album, r.artist).to_lowercase();
+    if BAD_ALBUM_WORDS.iter().any(|w| contains_word(&la, w) && !contains_word(&lt, w)) {
+        s -= 1.2;
+    }
+    // "Song @ Tomorrowland 2024", "Song (Glastonbury 2019)": a festival or show with a year
+    if (lr.contains(" @ ") || lr.contains("@ ")) && !lt.contains('@') {
+        s -= 1.0;
+    }
+    // the album of the playlist's song: the very version that is in the playlist
+    if !t.album.is_empty() && !r.album.is_empty() {
+        let (ta, ra) = (album_core(&t.album), album_core(&r.album));
+        if !ta.is_empty() && (ta == ra || similarity(&ta, &ra) >= 0.85) {
+            s += 0.5;
         }
     }
     if r.video {
         s -= 0.4;
     }
+    // YouTube Music lists the original first; later rows are more often other versions
+    s += match r.rank {
+        0 => 0.3,
+        1 => 0.15,
+        _ => 0.0,
+    };
     s
 }
 
+/// "Currents (Deluxe Edition)" → "currents"
+fn album_core(a: &str) -> String {
+    let x = strip_parens(a);
+    let mut a = if x.is_empty() { a.to_lowercase() } else { x.to_lowercase() };
+    for w in [" - single", " - ep", " (deluxe)", " deluxe edition", " deluxe", " (remastered)", " remastered", " expanded edition"] {
+        if let Some(i) = a.find(w) {
+            a.truncate(i);
+        }
+    }
+    a.trim().to_string()
+}
+
+/// The version of the song search: songs found by an older one are looked at again once.
+pub const MATCHER: i64 = 2;
+
 pub fn match_youtube(t: &Track) -> Result<YtResult, String> {
+    match_scored(t).map(|m| m.best)
+}
+
+/// The best result, its score, and the score of every result seen.
+pub struct Matched {
+    pub best: YtResult,
+    pub score: f64,
+    pub seen: HashMap<String, f64>,
+}
+
+pub fn match_scored(t: &Track) -> Result<Matched, String> {
     let clean = cur().clean;
     let q = format!("{} {}", first_artist(&t.artist), core_title(&t.title));
-    let mut best = (YtResult::default(), -99.0);
-    fn try_q(t: &Track, clean: bool, q: &str, params: &str, best: &mut (YtResult, f64)) -> Result<(), String> {
+    let mut m = Matched { best: YtResult::default(), score: -99.0, seen: HashMap::new() };
+    fn try_q(t: &Track, clean: bool, q: &str, params: &str, m: &mut Matched) -> Result<(), String> {
         for r in ytm_search(q, params)? {
             let sc = score_result(t, &r, clean);
-            if sc > best.1 {
-                *best = (r, sc);
+            if std::env::var_os("MP3MKR_DEBUG_MATCH").is_some() {
+                eprintln!("    {sc:5.2}  [{}] {:?} by {:?} · {:?} · {}s{}{} ({q})", if params == YTM_SONGS { "song" } else { "video" }, r.title, r.artist, r.album, r.dur, if r.explicit { " E" } else { "" }, if r.rank < 2 { format!(" #{}", r.rank) } else { String::new() });
+            }
+            let e = m.seen.entry(r.id.clone()).or_insert(sc);
+            *e = e.max(sc);
+            if sc > m.score {
+                m.best = r;
+                m.score = sc;
             }
         }
         Ok(())
     }
-    try_q(t, clean, &q, YTM_SONGS, &mut best)?;
+    try_q(t, clean, &q, YTM_SONGS, &mut m)?;
     // the top results can miss the right version (e.g. only the short edit of a
     // 6-minute original); naming the album usually brings it up
     let alb = album_hint(&t.album, &t.title);
-    if best.1 < 3.5 && !alb.is_empty() {
-        let _ = try_q(t, clean, &format!("{q} {alb}"), YTM_SONGS, &mut best);
+    if m.score < 3.5 && !alb.is_empty() {
+        let _ = try_q(t, clean, &format!("{q} {alb}"), YTM_SONGS, &mut m);
     }
-    if best.1 < 3.5 {
-        let _ = try_q(t, clean, &q, YTM_VIDEOS, &mut best);
+    if m.score < 3.5 {
+        let _ = try_q(t, clean, &q, YTM_VIDEOS, &mut m);
     }
-    if best.0.id.is_empty() || best.1 < 1.5 {
+    if m.best.id.is_empty() || m.score < 1.5 {
         return Err("no matching song found on YouTube".into());
     }
-    Ok(best.0)
+    Ok(m)
+}
+
+impl Matched {
+    /// Other results nearly as good, best first (for when YouTube refuses the best one).
+    pub fn alternatives(&self) -> Vec<String> {
+        let mut v: Vec<(&String, &f64)> = self.seen.iter().filter(|(id, sc)| **id != self.best.id && **sc >= (self.score - 2.0).max(2.5)).collect();
+        v.sort_by(|a, b| b.1.total_cmp(a.1));
+        v.into_iter().take(3).map(|(id, _)| id.clone()).collect()
+    }
+}
+
+/// Whether a song found by an older search should be swapped for the new best one.
+pub fn better_than_old(m: &Matched, old: &str) -> bool {
+    if m.best.id == old {
+        return false;
+    }
+    match m.seen.get(old) {
+        Some(o) => m.score - o >= 1.0,
+        None => m.score >= 4.0, // not even among the results any more: only for a sure match
+    }
 }
 
 #[cfg(test)]
@@ -929,6 +1068,54 @@ mod tests {
         assert!(so > score_result(&t, &other, false));
         // asked for clean versions: the clean one wins
         assert!(score_result(&t, &cleanv, true) > score_result(&t, &orig, true));
+    }
+
+    #[test]
+    fn score_avoids_other_versions() {
+        let yr = |title: &str, artist: &str, album: &str, dur: i64, video: bool, rank: usize| YtResult {
+            id: title.into(),
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            dur,
+            video,
+            rank,
+            ..Default::default()
+        };
+        let best = |t: &Track, rs: &[YtResult]| -> String {
+            rs.iter().max_by(|a, b| score_result(t, a, false).total_cmp(&score_result(t, b, false))).unwrap().title.clone()
+        };
+        // a party video of a remix vs the artist's song in another length
+        let t = Track { title: "Music Sounds Better With You - 12\" Club Mix".into(), artist: "Stardust".into(), dur_ms: 235_000, ..Default::default() };
+        let rs = [
+            yr("Music Sounds Better With You", "Stardust", "Music Sounds Better With You", 404, false, 0),
+            yr("Stardust - Music Sounds Better With You (Remix)", "Good Vibes Event Co", "", 241, true, 3),
+            yr("Stardust - Music Sounds Better With You (Live at Tomorrowland)", "Tomorrowland", "", 236, true, 4),
+        ];
+        assert_eq!(best(&t, &rs), "Music Sounds Better With You");
+        // a cover with the same length vs the artist's longer album version
+        let t = Track { title: "Lady (Hear Me Tonight)".into(), artist: "Modjo".into(), dur_ms: 274_000, ..Default::default() };
+        let rs = [
+            yr("Lady (Hear Me Tonight)", "Sunscreen", "Summer Hits, Vol. 1", 276, false, 3),
+            yr("Lady (Hear Me Tonight)", "Modjo", "Modjo", 308, false, 0),
+            yr("modjo - Lady [hear me tonight] (INSTRUMENTAL VERSION)", "William Jones", "", 275, true, 1),
+            yr("Modjo - Lady (Hear Me Tonight) (432Hz)", "x", "", 274, true, 2),
+        ];
+        assert_eq!(best(&t, &rs), "Lady (Hear Me Tonight)");
+        assert!(score_result(&t, &rs[1], false) > score_result(&t, &rs[0], false));
+        // a tribute album and a live album
+        let t = Track { title: "New Sensation".into(), artist: "INXS".into(), album: "Kick".into(), dur_ms: 219_000, ..Default::default() };
+        let rs = [
+            yr("New Sensation", "Pop Beatz", "New Sensation - Tribute to INXS", 218, false, 0),
+            yr("New Sensation", "INXS", "Live Baby Live", 221, false, 1),
+            yr("New Sensation", "INXS", "Kick", 220, false, 2),
+        ];
+        assert_eq!(best(&t, &rs), "New Sensation");
+        assert_eq!(rs.iter().max_by(|a, b| score_result(&t, a, false).total_cmp(&score_result(&t, b, false))).unwrap().album, "Kick");
+        // the same words in the playlist's own song are fine
+        let t = Track { title: "Moves Like Jagger - Studio Recording From \"The Voice\" Performance".into(), artist: "Maroon 5".into(), dur_ms: 201_000, ..Default::default() };
+        let r = yr("Moves Like Jagger (Studio Recording From \"The Voice\" Performance)", "Maroon 5", "Hands All Over", 202, false, 0);
+        assert!(score_result(&t, &r, false) > 4.0);
     }
 
     #[test]

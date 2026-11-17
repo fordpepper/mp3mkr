@@ -58,7 +58,8 @@ pub fn listen(port: u16, everywhere: bool) -> Option<TcpListener> {
         eprintln!("cannot listen on {addr}: port in use by another program");
         std::process::exit(1);
     }
-    if local("api/version").as_deref() == Some(build_tag()) {
+    // the terminal version keeps the page too: open it there, both show the same
+    if local("api/version").as_deref() == Some(build_tag()) || local("api/state").map(|s| s.contains(r#""terminal":true"#)).unwrap_or(false) {
         println!("mp3mkr is already running: {url}");
         if !no_browser() {
             platform::open_browser(&url);

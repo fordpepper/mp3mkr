@@ -1173,7 +1173,7 @@ function logLine(e, many){
   const s = document.createElement('span'); s.className = many ? 'l still' : 'l';
   const m = e.msg, t = document.createElement('span'); t.className = 't'; t.textContent = e.t + '  ';
   const b = document.createElement('span'); b.textContent = m;
-  b.className = /^\s*(✗|ERROR)|failed|could not/i.test(m) ? 'bad' : /^\s*\+ /.test(m) ? 'ok' : /^(Sync |Finished|mp3mkr )/.test(m) ? 'head' : '';
+  b.className = /^\s*(✗|ERROR)|failed|could not/i.test(m) ? 'bad' : /^\s*(\+|↻) /.test(m) ? 'ok' : /^(Sync |Finished|mp3mkr )/.test(m) ? 'head' : '';
   s.append(t, b); pre.append(s);
   while(pre.childElementCount > 3000) pre.firstChild.remove();
   if(atEnd || many) pre.scrollTop = pre.scrollHeight;

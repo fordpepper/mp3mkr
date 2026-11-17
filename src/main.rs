@@ -1,6 +1,7 @@
 //! mp3mkr: keeps Apple Music, Spotify and YouTube Music playlists as tagged
 //! MP3 files in a folder. One program with its page built in.
-#![cfg_attr(windows, windows_subsystem = "windows")]
+// the terminal build is a console program on Windows, the others open no console window
+#![cfg_attr(all(windows, not(feature = "terminal")), windows_subsystem = "windows")]
 
 #[macro_use]
 pub mod state;
@@ -17,6 +18,7 @@ pub mod sources;
 pub mod sync;
 pub mod text;
 pub mod tools;
+pub mod tui;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +40,12 @@ pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36
 pub static NO_BROWSER: AtomicBool = AtomicBool::new(false);
 pub static SERVER_MODE: AtomicBool = AtomicBool::new(cfg!(feature = "server"));
 pub static PORT: OnceLock<u16> = OnceLock::new();
+/// The terminal version runs mp3mkr itself (not only showing another one).
+pub static TERMINAL: AtomicBool = AtomicBool::new(false);
+
+pub fn terminal_host() -> bool {
+    TERMINAL.load(Ordering::SeqCst)
+}
 
 pub fn server_mode() -> bool {
     SERVER_MODE.load(Ordering::SeqCst)
@@ -86,7 +94,8 @@ fn usage() -> ! {
          -no-browser   do not open the browser\n  -background   start without a window (start at login)\n  \
          -serve        share mp3mkr with every device in the local network\n  \
          -new-key      server: make a new key, so old links stop working\n  \
-         -stop         server: stop the server running on this computer"
+         -stop         server: stop the server running on this computer\n  \
+         -terminal     use mp3mkr in the terminal (-terminal help shows its commands)"
     );
     std::process::exit(0)
 }
@@ -150,7 +159,36 @@ fn cache_dir() -> Option<PathBuf> {
     }
 }
 
+/// Sets up the settings, song list and tool folders. Returns the settings folder.
+pub fn setup_dirs(name: &str) -> PathBuf {
+    let cdir = config_dir().join(name);
+    let _ = std::fs::create_dir_all(&cdir);
+    let man_dir = cdir.join("folders");
+    let _ = std::fs::create_dir_all(&man_dir);
+    let mut bin_dir = cache_dir().unwrap_or_else(|| cdir.clone()).join(APP_NAME).join("bin");
+    if lite_mode() {
+        bin_dir = std::env::temp_dir().join(format!("{APP_NAME}-tools-{}", platform::uid()));
+    }
+    let _ = std::fs::create_dir_all(&bin_dir);
+    let _ = PATHS.set(Paths { cfg: cdir.join("config.json"), man_dir, bin_dir, cdir: cdir.clone() });
+    cdir
+}
+
+pub fn open_log(cdir: &std::path::Path) {
+    if let Ok(f) = std::fs::File::create(cdir.join("mp3mkr.log")) {
+        let _ = LOG_FILE.set(std::sync::Mutex::new(f));
+    }
+}
+
 fn main() {
+    let raw: Vec<String> = std::env::args().skip(1).filter(|s| !s.starts_with("-psn_")).collect();
+    let term = raw.first().map(|a| a.trim_start_matches('-') == "terminal").unwrap_or(false);
+    // "-background" (start at login, set up by an older build) runs without a view
+    let bg = raw.iter().any(|a| a.trim_start_matches('-') == "background");
+    if (cfg!(feature = "terminal") && !bg) || term {
+        let rest = if term { raw[1..].to_vec() } else { raw };
+        std::process::exit(tui::main(rest));
+    }
     let args = parse_args();
     SERVER_MODE.store(args.serve, Ordering::SeqCst);
     if args.background || args.serve {
@@ -173,25 +211,13 @@ fn main() {
     }
 
     // the server keeps its own playlists and settings, so it can run next to the app
-    let name = if args.serve { "mp3mkr-server" } else { APP_NAME };
-    let cdir = config_dir().join(name);
-    let _ = std::fs::create_dir_all(&cdir);
-    let man_dir = cdir.join("folders");
-    let _ = std::fs::create_dir_all(&man_dir);
-    if let Ok(f) = std::fs::File::create(cdir.join("mp3mkr.log")) {
-        let _ = LOG_FILE.set(std::sync::Mutex::new(f));
-    }
-    let mut bin_dir = cache_dir().unwrap_or_else(|| cdir.clone()).join(APP_NAME).join("bin");
-    if lite_mode() {
-        bin_dir = std::env::temp_dir().join(format!("{APP_NAME}-tools-{}", platform::uid()));
-    }
-    let _ = std::fs::create_dir_all(&bin_dir);
-    let _ = PATHS.set(Paths { cfg: cdir.join("config.json"), man_dir, bin_dir, cdir: cdir.clone() });
+    let cdir = setup_dirs(if args.serve { "mp3mkr-server" } else { APP_NAME });
 
     let listener = match http::listen(port, args.serve) {
         Some(l) => l,
         None => return, // another copy is running and was opened
     };
+    open_log(&cdir); // only now: the other copy may still be writing its log
 
     load_config();
     if args.new_key {
@@ -226,4 +252,5 @@ fn main() {
         });
     }
     http::serve(listener);
+    sync::kill_all();
 }
