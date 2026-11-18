@@ -813,13 +813,23 @@ const BAD_WORDS: &[&str] = &[
     "kexp", "tiny desk", "jimmy fallon", "fallon", "snl", "grammys", "awards", "coachella", "lollapalooza", "tomorrowland",
     "glastonbury", "rock in rio", "ultra music", "boiler room", "primavera", "wembley", "o2 arena", "arena", "stadium", "remastered live",
     "made famous", "originally performed", "in the style of", "rendition", "remake", "re-recorded", "rerecorded", "mixed",
+    "classic version", "play-along", "playalong", "play along", "lesson", "tabs", "rockschool", "how to play",
 ];
 
 /// Not the song at all, only its music or someone playing it.
 const HEAVY_WORDS: &[&str] = &[
     "instrumental", "karaoke", "cover", "tutorial", "piano tutorial", "8d", "nightcore", "sped up", "slowed", "reverb", "bass boosted",
     "lullaby", "music box", "8 bit", "8-bit", "reaction", "parody", "a cappella", "acapella", "in the style of", "originally performed",
-    "made famous",
+    "made famous", "play-along", "playalong", "play along", "lesson", "tabs", "rockschool", "how to play",
+];
+
+/// A singer named "Done Again (In The Style of Bryan Adams)" is never the artist.
+const BAD_ARTIST_WORDS: &[&str] = &["in the style of", "karaoke", "made famous", "originally performed", "tribute", "cover", "covers", "as made famous"];
+
+/// A lyrics or translation video: fine sound, but the artist's own upload is better.
+const LYRIC_WORDS: &[&str] = &[
+    "lyrics", "lyric", "letra", "letras", "paroles", "testo", "traduzione", "terjemahan", "lirik", "legendado", "tradução", "traducida",
+    "traduccion", "traducción", "subtitulado", "sub español", "visualizer", "español",
 ];
 static RE_HZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{3}\s?hz\b").unwrap());
 
@@ -844,9 +854,17 @@ pub fn score_result(t: &Track, r: &YtResult, clean: bool) -> f64 {
     if r.video {
         if let Some((a, ti)) = cut_dash(&r.title) {
             let ti = clean_video_title(&ti);
+            // the words of the whole title still count ("Song – Artist | Drum Cover")
+            let raw = word_penalty(t, &r.title.to_lowercase(), clean);
+            // someone else's upload of the song ("Artist - Song (Lyrics)")
+            let stranger = if own_channel(&t.artist, &r.artist) { 0.0 } else { 1.0 };
+            let lr = r.title.to_lowercase();
+            let lt = format!("{} {}", t.title, t.album).to_lowercase();
+            let lyric = if stranger > 0.0 && LYRIC_WORDS.iter().any(|w| contains_word(&lr, w) && !contains_word(&lt, w)) { 1.0 } else { 0.0 };
             for (artist, title) in [(a.clone(), ti.clone()), (ti.clone(), clean_video_title(&a))] {
+                let own = word_penalty(t, &title.to_lowercase(), clean);
                 let v = YtResult { artist, title, ..r.clone() };
-                best = best.max(score_one(t, &v, clean));
+                best = best.max(score_one(t, &v, clean) - (raw - own).max(0.0) - stranger - lyric);
             }
         }
         // "Song (Remix)" by "Good Vibes Event Co": filmed at a party or festival
@@ -898,8 +916,9 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
         };
         // the artist's own release of the song, only in another length (an album
         // version instead of the radio edit) beats a stranger's upload
+        let long = r.dur as f64 > 1.6 * (t.dur_ms as f64 / 1000.0);
         if !r.video && am >= 0.8 && sim >= 0.85 {
-            pts = pts.max(-0.5);
+            pts = pts.max(if long { -1.0 } else { -0.5 });
         }
         s += pts;
     }
@@ -913,27 +932,15 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
     } else if t.explicit {
         s -= 0.8;
     }
-    let lt = format!("{} {} {}", t.title, t.album, t.artist).to_lowercase();
     let lr = r.title.to_lowercase();
-    for w in BAD_WORDS {
-        if clean && (*w == "clean" || *w == "censored" || *w == "radio edit") {
-            continue;
-        }
-        if contains_word(&lr, w) && !contains_word(&lt, w) {
-            s -= if HEAVY_WORDS.contains(w) { 3.0 } else { 1.5 };
-        }
-    }
-    // "Song (432Hz)": retuned
-    if RE_HZ.is_match(&lr) && !RE_HZ.is_match(&lt) {
-        s -= 3.0;
-    }
-    // "Song (David R. Fuller Mix)": someone's remix ("Original Mix" is the song itself)
-    if contains_word(&lr, "mix") && !contains_word(&lt, "mix") && !lr.contains("original mix") {
-        s -= 1.0;
-    }
+    s -= word_penalty(t, &lr, clean);
+    let lt = format!("{} {} {}", t.title, t.album, t.artist).to_lowercase();
     // "New Sensation" from "Tribute to INXS", a song on "Live at Lollapalooza"
     let la = format!("{} {}", r.album, r.artist).to_lowercase();
-    if BAD_ALBUM_WORDS.iter().any(|w| contains_word(&la, w) && !contains_word(&lt, w)) {
+    let lra = r.artist.to_lowercase();
+    if BAD_ARTIST_WORDS.iter().any(|w| contains_word(&lra, w) && !contains_word(&lt, w)) {
+        s -= 3.0;
+    } else if BAD_ALBUM_WORDS.iter().any(|w| contains_word(&la, w) && !contains_word(&lt, w)) {
         s -= 1.2;
     }
     // "Song @ Tomorrowland 2024", "Song (Glastonbury 2019)": a festival or show with a year
@@ -959,6 +966,39 @@ fn score_one(t: &Track, r: &YtResult, clean: bool) -> f64 {
     s
 }
 
+/// Points off (a positive number) for words in a result's title that mark another version.
+fn word_penalty(t: &Track, lr: &str, clean: bool) -> f64 {
+    let lt = format!("{} {} {}", t.title, t.album, t.artist).to_lowercase();
+    let mut s = 0.0;
+    for w in BAD_WORDS {
+        if clean && (*w == "clean" || *w == "censored" || *w == "radio edit") {
+            continue;
+        }
+        if contains_word(lr, w) && !contains_word(&lt, w) {
+            s += if HEAVY_WORDS.contains(w) { 3.0 } else { 1.5 };
+        }
+    }
+    // "Song (432Hz)": retuned
+    if RE_HZ.is_match(lr) && !RE_HZ.is_match(&lt) {
+        s += 3.0;
+    }
+    // "Song (David R. Fuller Mix)": someone's remix ("Original Mix" is the song itself)
+    if contains_word(lr, "mix") && !contains_word(&lt, "mix") && !lr.contains("original mix") {
+        s += 1.0;
+    }
+    s
+}
+
+/// The channel is the artist's own ("Billy Ocean", "PhilCollinsVEVO", "Adele - Topic").
+fn own_channel(artist: &str, channel: &str) -> bool {
+    if artist_match(artist, channel) >= 0.8 {
+        return true;
+    }
+    let w = tokens(&first_artist(artist)).join("");
+    let g = tokens(channel).join("");
+    !w.is_empty() && g.contains(&w)
+}
+
 /// "Currents (Deluxe Edition)" → "currents"
 fn album_core(a: &str) -> String {
     let x = strip_parens(a);
@@ -972,7 +1012,7 @@ fn album_core(a: &str) -> String {
 }
 
 /// The version of the song search: songs found by an older one are looked at again once.
-pub const MATCHER: i64 = 2;
+pub const MATCHER: i64 = 3;
 
 pub fn match_youtube(t: &Track) -> Result<YtResult, String> {
     match_scored(t).map(|m| m.best)
@@ -1036,7 +1076,7 @@ pub fn better_than_old(m: &Matched, old: &str) -> bool {
     }
     match m.seen.get(old) {
         Some(o) => m.score - o >= 1.0,
-        None => m.score >= 4.0, // not even among the results any more: only for a sure match
+        None => m.score >= 3.5, // not even among the results any more: only for a good match
     }
 }
 
@@ -1116,11 +1156,51 @@ mod tests {
         let t = Track { title: "Moves Like Jagger - Studio Recording From \"The Voice\" Performance".into(), artist: "Maroon 5".into(), dur_ms: 201_000, ..Default::default() };
         let r = yr("Moves Like Jagger (Studio Recording From \"The Voice\" Performance)", "Maroon 5", "Hands All Over", 202, false, 0);
         assert!(score_result(&t, &r, false) > 4.0);
+        // a singer "in the style of" the artist, a drum cover, the official video
+        let t = Track { title: "Summer Of '69".into(), artist: "Bryan Adams".into(), album: "Reckless".into(), dur_ms: 216_000, ..Default::default() };
+        let rs = [
+            yr("Summer of 69 (Classic Version)", "Bryan Adams", "Classic", 249, false, 0),
+            yr("Summer Of '69", "Done Again (In The Style of Bryan Adams)", "Hits Doctor Music in the style of Bryan Adams - Vol. 1", 214, false, 3),
+            yr("Summer of '69 – Bryan Adams | Drum Cover by Hansika | Rhythm Story Studios", "The Rhythm Story", "", 213, true, 4),
+            yr("Bryan Adams - Summer Of 69 - Drum Play-Along", "Groove Warehouse", "", 215, true, 5),
+            yr("Bryan Adams - Summer Of 69 (Official Music Video)", "Bryan Adams", "", 208, true, 0),
+        ];
+        assert_eq!(best(&t, &rs), "Bryan Adams - Summer Of 69 (Official Music Video)");
+        // a stranger's lyrics video vs the artist's own
+        let t = Track { title: "Against All Odds (Take a Look at Me Now) - 2016 Remaster".into(), artist: "Phil Collins".into(), dur_ms: 206_000, ..Default::default() };
+        let rs = [
+            yr("Phil Collins - Against All Odds (Lyrics)", "Young Pilgrim Music", "", 206, true, 1),
+            yr("Against All Odds - Phil Collins (Visualizer) | Catchy Music Studio", "CATCHY MUSIC STUDIO", "", 205, true, 2),
+            yr("Against All Odds", "Phil Collins", "", 208, true, 3),
+        ];
+        assert_eq!(best(&t, &rs), "Against All Odds");
+        // the artist's 8-minute album version vs the single on a compilation
+        let t = Track { title: "Caribbean Queen (No More Love On the Run)".into(), artist: "Billy Ocean".into(), dur_ms: 244_000, ..Default::default() };
+        let rs = [
+            yr("Caribbean Queen (No More Love On the Run)", "Billy Ocean", "Suddenly (Expanded Edition)", 476, false, 0),
+            yr("Caribbean Queen (No More Love On the Run)", "Billy Ocean", "Mother's Day Songs", 222, false, 1),
+            yr("Billy ocean - Caribbean queen [Letra en español]", "dooblsftlxh", "", 242, true, 0),
+        ];
+        assert_eq!(rs.iter().max_by(|a, b| score_result(&t, a, false).total_cmp(&score_result(&t, b, false))).unwrap().album, "Mother's Day Songs");
     }
 
     #[test]
     fn yt_thumbnails() {
         assert_eq!(yt_cover("https://i.ytimg.com/vi/CvBfHwUxHIk/hqdefault.jpg"), "https://i.ytimg.com/vi/CvBfHwUxHIk/hq720.jpg");
         assert_eq!(yt_cover("https://lh3.googleusercontent.com/x"), "https://lh3.googleusercontent.com/x");
+    }
+}
+#[cfg(test)]
+mod one_song {
+    /// MP3MKR_ONE="Artist|Title|seconds|album" cargo test one_song -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn one_song() {
+        let v = std::env::var("MP3MKR_ONE").unwrap();
+        let p: Vec<&str> = v.split('|').collect();
+        let t = crate::state::Track { artist: p[0].into(), title: p[1].into(), dur_ms: p[2].parse::<i64>().unwrap() * 1000, album: p.get(3).unwrap_or(&"").to_string(), ..Default::default() };
+        std::env::set_var("MP3MKR_DEBUG_MATCH", "1");
+        let m = super::match_scored(&t).unwrap();
+        eprintln!("BEST {:.2} {} {:?} by {:?}", m.score, m.best.id, m.best.title, m.best.artist);
     }
 }

@@ -581,7 +581,7 @@ fn cmd_list(link: &Link) -> i32 {
             st.d(&format!("{:>2}", i + 1)),
             st.b(&name),
             pad,
-            st.d(&format!("{:<12} {:>9}", svc(p), songs_word(p.total))),
+            st.d(&format!("{:<13} {:>9}", svc(p), songs_word(p.total))),
             st.c(col, &format!("{s:<16}")),
             st.d(&tilde(&p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()))
         );
@@ -1148,6 +1148,25 @@ fn boxed(title: &str, right: &str, body: Vec<Line>, w: usize, h: usize) -> Vec<L
         out.push(Line { spans: vec![sp("│ ", BORDER), Span { t: s, s: RAW }, sp(" │", BORDER)], right: vec![] });
     }
     out.push(Line::new().add(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), BORDER));
+    out
+}
+
+/// A view without a frame: an optional heading, then the lines, with a margin.
+fn plain(title: &str, right: &str, body: Vec<Line>, w: usize, h: usize) -> Vec<Line> {
+    let iw = w.saturating_sub(4);
+    let mut out = Vec::new();
+    let mut rows = body.into_iter();
+    let mut head = Vec::new();
+    if !title.is_empty() || !right.is_empty() {
+        head.push(Line::new().add(title.to_string(), BOLD).r(right.to_string(), DIM));
+        head.push(Line::new());
+    }
+    for i in 0..h {
+        let l = if i < head.len() { head[i].clone() } else { rows.next().unwrap_or_default() };
+        let mut s = String::new();
+        render_line(&mut s, &l, iw);
+        out.push(Line { spans: vec![sp("  ", ""), Span { t: s, s: RAW }], right: vec![] });
+    }
     out
 }
 
@@ -2156,16 +2175,6 @@ impl App {
             logo.push_str(BARS[lvl.min(7)]);
         }
         let mut l = Line::new().add(" ", "").add(logo, ACCENT).add(" mp3mkr", BOLD).add(format!(" {VERSION}"), DIM);
-        let place = match self.view {
-            View::Main => String::new(),
-            View::Songs => self.playlists().into_iter().find(|p| p.id == self.songs.id).map(|p| p.name).unwrap_or_default(),
-            View::Logs => "Logs".into(),
-            View::Settings => "Settings".into(),
-            View::About => "About".into(),
-        };
-        if !place.is_empty() {
-            l = l.add("  ›  ", BORDER).add(fit(&place, 40), "");
-        }
         if !self.local {
             l = l.add("  · connected", DIM);
         }
@@ -2195,16 +2204,16 @@ impl App {
         } else {
             match self.view {
                 View::Main => {
-                    let mut k = vec![("a", "add"), ("s", "sync"), ("S", "sync all"), ("⏎", "songs"), (",", "settings"), ("l", "logs"), ("c", "check")];
+                    let mut k = vec![("a", "add"), ("s", "sync"), ("⏎", "songs"), ("x", "remove")];
                     if self.busy() {
-                        k.insert(3, ("p", if self.snap["paused"].as_bool().unwrap_or(false) { "resume" } else { "pause" }));
+                        k.push(("p", if self.snap["paused"].as_bool().unwrap_or(false) { "resume" } else { "pause" }));
                     }
-                    k.extend([("m", "move"), ("o", "open"), ("x", "remove"), ("?", "help"), ("q", "quit")]);
+                    k.extend([("?", "more"), ("q", "quit")]);
                     k
                 }
-                View::Songs => vec![("↑↓", "scroll"), ("/", "search"), ("s", "sync"), ("o", "open folder"), ("esc", "back")],
+                View::Songs => vec![("↑↓", "scroll"), ("/", "search"), ("esc", "back")],
                 View::Logs => vec![("↑↓", "scroll"), ("/", "search"), ("G", "newest"), ("esc", "back")],
-                View::Settings => vec![("tab", "next tab"), ("↑↓", "choose"), ("⏎", "change"), ("←→", "adjust"), ("esc", "back")],
+                View::Settings => vec![("tab", "next tab"), ("⏎", "change"), ("esc", "back")],
                 View::About => vec![("esc", "back")],
             }
         };
@@ -2222,7 +2231,7 @@ impl App {
                 }
                 budget -= cost;
             }
-            l = l.add(format!(" {k} "), REV).add(format!(" {d}  "), DIM);
+            l = l.add(format!(" {k} "), BOLD).add(format!("{d}   "), DIM);
             used += cost;
         }
         if let Some((m, _, err)) = &self.msg {
@@ -2240,69 +2249,55 @@ impl App {
             self.sel = ps.len().saturating_sub(1);
         }
         let iw = w.saturating_sub(4);
+        let mut body: Vec<Line> = Vec::new();
+        if ps.is_empty() {
+            body.push(Line::new().add("No playlists yet.", BOLD));
+            body.push(Line::new());
+            body.push(Line::new().add("Press ", DIM).add("a", BOLD).add(" or paste an Apple Music, Spotify or YouTube Music playlist link.", DIM));
+        }
+        // one line each: name, where from, status; progress or a problem below
+        let nw = ps.iter().map(|p| width(&p.name)).max().unwrap_or(0).clamp(8, 32).min(iw / 2);
         let mut blocks: Vec<Vec<Line>> = Vec::new();
         for (i, p) in ps.iter().enumerate() {
             let selected = i == self.sel;
-            let mut b = Vec::new();
-            let (st, col) = status(p, self.spin());
             let mark = if selected { sp("▌ ", ACCENT) } else { sp("  ", "") };
-            b.push(Line { spans: vec![mark.clone(), sp(p.name.clone(), if selected { ACCENT } else { BOLD })], right: vec![sp(st, col)] });
-            let folder = p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| p.root.clone());
-            let info = format!("{} · {}", svc(p), songs_word(p.total));
-            let when = if p.state.is_empty() && !p.last_sync.is_zero() { format!("synced {}", ago(&p.last_sync)) } else { String::new() };
-            let room = iw.saturating_sub(width(&info) + width(&when) + 8);
-            b.push(Line {
-                spans: vec![if selected { sp("▌ ", ACCENT) } else { sp("  ", "") }, sp(info, DIM), sp("  ", ""), sp(fit_path(&tilde(&folder), room), DIM)],
-                right: vec![sp(when, DIM)],
-            });
+            let (st, col) = status(p, self.spin());
+            let name = fit(&p.name, nw);
+            let pad = nw - width(&name);
+            let mut info = format!("{} · {}", svc(p), songs_word(p.total));
+            if p.state.is_empty() && !p.last_sync.is_zero() {
+                info.push_str(&format!(" · synced {}", ago(&p.last_sync)));
+            }
+            let mut b = vec![Line {
+                spans: vec![mark, sp(name, if selected { ACCENT } else { "" }), sp(" ".repeat(pad + 3), ""), sp(info, DIM)],
+                right: vec![sp(st, col)],
+            }];
             if p.state == "syncing" || p.state == "moving" {
-                b.push(progress_line(p, iw, selected, self.frame));
+                b.push(progress_line(p, iw, false, self.frame));
             } else if !p.error.is_empty() {
-                b.push(Line::new().add(if selected { "▌ " } else { "  " }, ACCENT).add(fit(&p.error, iw.saturating_sub(2)), RED));
+                b.push(Line::new().add("  ", "").add(fit(&p.error, iw.saturating_sub(2)), RED));
             } else if !p.warning.is_empty() {
-                b.push(Line::new().add(if selected { "▌ " } else { "  " }, ACCENT).add(fit(&p.warning, iw.saturating_sub(2)), YELLOW));
+                b.push(Line::new().add("  ", "").add(fit(&p.warning, iw.saturating_sub(2)), YELLOW));
             }
             blocks.push(b);
         }
-        // the playlists get what they need, the log the rest (at least a few lines)
-        let need: usize = blocks.iter().map(|b| b.len() + 1).sum::<usize>().max(2) + 1;
-        let log_min = if h > 18 { 6 } else { 0 };
-        let list_h = need.min(h.saturating_sub(log_min)).max(4);
-        let mut body: Vec<Line> = Vec::new();
-        if ps.is_empty() {
-            body.push(Line::new());
-            body.push(Line::new().add("  ▄▇▅  ", ACCENT).add("No playlists yet", BOLD));
-            body.push(Line::new());
-            body.push(Line::new().add("  Press ", DIM).add(" a ", REV).add(" and paste an Apple Music, Spotify or YouTube Music playlist link,", DIM));
-            body.push(Line::new().add("  or just paste the link here.", DIM));
-        } else {
-            // scroll so the selected playlist shows
-            let room = list_h.saturating_sub(2);
-            let mut start = 0;
-            loop {
-                let used: usize = blocks[start..=self.sel].iter().map(|b| b.len() + 1).sum();
-                if used <= room + 1 || start >= self.sel {
-                    break;
-                }
-                start += 1;
-            }
-            for b in &blocks[start..] {
-                body.extend(b.iter().cloned());
-                body.push(Line::new());
-            }
-            body.pop();
+        // scroll so the selected playlist shows; the last line is the newest log
+        let room = h.saturating_sub(2);
+        let mut start = 0;
+        while start < self.sel && blocks[start..=self.sel].iter().map(|b| b.len()).sum::<usize>() > room {
+            start += 1;
         }
-        let list_h = if ps.is_empty() { (body.len() + 3).min(h) } else { list_h };
-        let count = if ps.len() > 1 { format!("{} of {}", self.sel + 1, ps.len()) } else { String::new() };
-        let mut out = boxed("Playlists", &count, body, w, list_h);
-        let log_h = h.saturating_sub(list_h);
-        if log_h >= 3 {
-            let logs = live().logs.clone();
-            let n = log_h - 2;
-            let lines: Vec<Line> = logs[logs.len().saturating_sub(n)..].iter().map(|(t, m)| log_line(t, m)).collect();
-            out.extend(boxed("Logs", "l to see all", lines, w, log_h));
+        for b in &blocks[start..] {
+            body.extend(b.iter().cloned());
         }
-        out
+        body.truncate(room);
+        while body.len() < h.saturating_sub(1) {
+            body.push(Line::new());
+        }
+        if let Some((t, m)) = live().logs.last() {
+            body.push(Line::new().add(format!("{} ", t.get(..5).unwrap_or(t)), BORDER).add(m.trim().to_string(), DIM));
+        }
+        plain("", "", body, w, h)
     }
 
     fn songs_view(&mut self, w: usize, h: usize) -> Vec<Line> {
@@ -2358,7 +2353,7 @@ impl App {
         }
         let pos = if rows.len() > room { format!("{}–{} of {}", self.scroll + 1, (self.scroll + room).min(rows.len()), rows.len()) } else { String::new() };
         let title = if filt.is_empty() { p.name.clone() } else { format!("{} · “{}”", p.name, filt) };
-        boxed(&fit(&title, w.saturating_sub(24)), &pos, body, w, h)
+        plain(&fit(&title, w.saturating_sub(24)), &pos, body, w, h)
     }
 
     fn logs_view(&mut self, w: usize, h: usize) -> Vec<Line> {
@@ -2371,7 +2366,7 @@ impl App {
         let lines: Vec<Line> = logs[end.saturating_sub(room)..end].iter().map(|(t, m)| log_line(t, m)).collect();
         let right = if self.log_back > 0 { format!("{} newer below · G", self.log_back) } else { format!("{} lines", logs.len()) };
         let title = if filt.is_empty() { "Logs".to_string() } else { format!("Logs · “{filt}”") };
-        boxed(&title, &right, lines, w, h)
+        plain(&title, &right, lines, w, h)
     }
 
     fn settings_view(&mut self, w: usize, h: usize) -> Vec<Line> {
@@ -2423,7 +2418,7 @@ impl App {
         if self.tab == 4 && !cfgdir.is_empty() {
             body.push(Line::new().add(format!("  Settings are kept in {}", tilde(&cfgdir)), DIM));
         }
-        boxed("Settings", "", body, w, h)
+        plain("Settings", "", body, w, h)
     }
 
     fn about_view(&self, w: usize, h: usize) -> Vec<Line> {
@@ -2445,27 +2440,12 @@ impl App {
             (",", "settings"),
             ("q", "quit"),
         ];
-        let qr = crate::qr::terminal(GITHUB);
-        let qr_lines: Vec<&str> = qr.lines().collect();
-        let qw = qr_lines.first().map(|l| width(l)).unwrap_or(0);
-        let show_qr = w > qw + 52 && h > qr_lines.len() + 4;
-        for (i, (k, d)) in keys.iter().enumerate() {
-            let mut l = Line::new().add(format!("{k:>10}  "), BOLD).add(*d, "");
-            if show_qr {
-                if let Some(q) = qr_lines.get(i) {
-                    l = l.r(q.to_string(), "");
-                }
-            }
-            body.push(l);
-        }
-        if show_qr {
-            for q in qr_lines.iter().skip(keys.len()) {
-                body.push(Line::new().r(q.to_string(), ""));
-            }
+        for (k, d) in keys {
+            body.push(Line::new().add(format!("{k:>10}  "), BOLD).add(d, ""));
         }
         body.push(Line::new());
         body.push(Line::new().add(format!("Commands for scripts: {} help", exe_name()), DIM));
-        boxed("Help", "", body, w, h)
+        plain("Help", "", body, w, h)
     }
 
     /// A dialog's lines, and where its text cursor is.
