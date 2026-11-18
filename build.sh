@@ -1,25 +1,27 @@
 #!/bin/sh
-# Builds the apps into dist/, named as they are published. Developers only.
+# Builds the apps into dist/<os>/, named as they are published. Developers only.
 # Needs Rust (rustup), zig and cargo-zigbuild (to build for every system from
 # Linux), curl, unzip and xz; Android also the Android SDK (android/build-apk.sh).
+# Only the main kind of computer of each system: x64 PCs, Apple Silicon Macs, arm64 phones.
 #
-#   mp3mkr-linux, mp3mkr-windows.exe,                 helper programs built in
-#   mp3mkr-macos-apple-silicon, mp3mkr-macos-intel
-#   mp3mkr-linux-server-x64, -arm64                   Linux, shared in the local network
-#   mp3mkr-linux-lite.tar.gz, mp3mkr-windows-lite.exe, nothing built in: the tools are
-#   mp3mkr-macos-lite-apple-silicon.zip, -intel.zip   downloaded to the temp folder
-#   mp3mkr-android.apk                                Android (arm64)
-#   mp3mkr-terminal-linux-x64, -arm64, -windows.exe,  only the terminal, helper programs
-#   -macos-apple-silicon, -macos-intel                built in
+#   web            the page in the browser, helper programs built in
+#   web-lite       the same, nothing built in: the tools are downloaded when needed
+#   terminal-lite  only the terminal, nothing built in
+#
+#   dist/linux/    mp3mkr-linux-web, mp3mkr-linux-web-lite.tar.gz, mp3mkr-linux-terminal-lite,
+#                  mp3mkr-linux-server (shared in the local network, tools built in)
+#   dist/macos/    mp3mkr-macos-web, mp3mkr-macos-web-lite.zip, mp3mkr-macos-terminal-lite
+#   dist/windows/  mp3mkr-windows-web.exe, mp3mkr-windows-web-lite.exe, mp3mkr-windows-terminal-lite.exe
+#   dist/android/  mp3mkr-android.apk
 #
 #   ./build.sh            build everything (downloads the helper programs the first time)
-#   ./build.sh linux      build one: linux, windows, macos, server, lite, terminal or android
+#   ./build.sh linux      build one system: linux, macos, windows or android
 #   ./build.sh --refresh  fetch the newest helper programs, then build
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$HOME/.local/opt/zig:$PATH"
 REFRESH=; [ "$1" = "--refresh" ] && { REFRESH=1; shift; }
-TARGETS=${*:-linux windows macos server lite terminal android}
+TARGETS=${*:-linux macos windows android}
 export MP3MKR_VERSION=${MP3MKR_VERSION:-dev}
 get() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --speed-limit 2000 --speed-time 30 -o "$@"; }
 
@@ -102,59 +104,42 @@ build() {
 }
 macapp() { cargo run -q --release --bin macapp -- "$@"; }
 mkdir -p dist
+V=$MP3MKR_VERSION; [ "$V" = dev ] && V=$(date +%Y.%m.%d)
 for t in $TARGETS; do
+  D=dist/$t; mkdir -p "$D"
   case $t in
     linux)
       need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
-      echo "building mp3mkr-linux…"
-      build x86_64-unknown-linux-musl "" dist/mp3mkr-linux assets/linux_amd64 ;;
+      L=x86_64-unknown-linux-musl
+      echo "building the Linux versions…"
+      build $L "" $D/mp3mkr-linux-web assets/linux_amd64
+      build $L lite build/mp3mkr-lite
+      mkdir -p build/lite && cp build/mp3mkr-lite build/lite/mp3mkr
+      tar -C build/lite -czf $D/mp3mkr-linux-web-lite.tar.gz --owner=0 --group=0 mp3mkr
+      build $L "terminal lite" $D/mp3mkr-linux-terminal-lite
+      build $L server $D/mp3mkr-linux-server assets/linux_amd64 ;;
+    macos) # Apple Silicon
+      need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
+      M=aarch64-apple-darwin
+      echo "building the macOS versions…"
+      build $M "" $D/mp3mkr-macos-web assets/darwin_arm64
+      build $M lite build/mp3mkr-mac
+      macapp bundle build/mac/mp3mkr.app build/mp3mkr-mac "$V"
+      if command -v rcodesign >/dev/null; then rcodesign sign build/mac/mp3mkr.app >/dev/null; fi
+      rm -f $D/mp3mkr-macos-web-lite.zip
+      macapp zip build/mac/mp3mkr.app $D/mp3mkr-macos-web-lite.zip
+      build $M "terminal lite" $D/mp3mkr-macos-terminal-lite ;;
     windows)
       need assets/windows_amd64 && fetch assets/windows_amd64 yt-dlp_win.zip x86_64-pc-windows-msvc windows
-      echo "building mp3mkr-windows.exe…"
-      build x86_64-pc-windows-gnu "" dist/mp3mkr-windows.exe assets/windows_amd64 ;;
-    macos) # one program per kind of Mac: half the size of one for both
-      need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
-      need assets/darwin_amd64 && fetch assets/darwin_amd64 yt-dlp_macos.zip x86_64-apple-darwin macos-amd64
-      echo "building mp3mkr-macos-apple-silicon and -intel…"
-      build aarch64-apple-darwin "" dist/mp3mkr-macos-apple-silicon assets/darwin_arm64
-      build x86_64-apple-darwin "" dist/mp3mkr-macos-intel assets/darwin_amd64 ;;
-    server) # Linux, shared in the local network; tools always built in
-      need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
-      need assets/linux_arm64 && fetch assets/linux_arm64 yt-dlp_linux_aarch64.zip aarch64-unknown-linux-gnu linux-arm64
-      echo "building the servers…"
-      build x86_64-unknown-linux-musl server dist/mp3mkr-linux-server-x64 assets/linux_amd64
-      build aarch64-unknown-linux-musl server dist/mp3mkr-linux-server-arm64 assets/linux_arm64 ;;
-    lite) # nothing built in: the tools are downloaded to the temp folder when needed
-      echo "building the lite versions…"
-      V=$MP3MKR_VERSION; [ "$V" = dev ] && V=$(date +%Y.%m.%d)
-      build x86_64-unknown-linux-musl lite build/mp3mkr-lite
-      mkdir -p build/lite && cp build/mp3mkr-lite build/lite/mp3mkr
-      tar -C build/lite -czf dist/mp3mkr-linux-lite.tar.gz --owner=0 --group=0 mp3mkr
-      build x86_64-pc-windows-gnu lite dist/mp3mkr-windows-lite.exe
-      for m in "aarch64-apple-darwin apple-silicon" "x86_64-apple-darwin intel"; do
-        set -- $m
-        build $1 lite build/mp3mkr-mac-$2
-        macapp bundle build/mac-$2/mp3mkr.app build/mp3mkr-mac-$2 "$V"
-        if command -v rcodesign >/dev/null; then rcodesign sign build/mac-$2/mp3mkr.app >/dev/null; fi
-        rm -f dist/mp3mkr-macos-lite-$2.zip
-        macapp zip build/mac-$2/mp3mkr.app dist/mp3mkr-macos-lite-$2.zip
-      done ;;
-    terminal) # only the terminal, for every system; tools built in
-      need assets/linux_amd64 && fetch assets/linux_amd64 yt-dlp_linux.zip x86_64-unknown-linux-gnu linux
-      need assets/linux_arm64 && fetch assets/linux_arm64 yt-dlp_linux_aarch64.zip aarch64-unknown-linux-gnu linux-arm64
-      need assets/windows_amd64 && fetch assets/windows_amd64 yt-dlp_win.zip x86_64-pc-windows-msvc windows
-      need assets/darwin_arm64 && fetch assets/darwin_arm64 yt-dlp_macos.zip aarch64-apple-darwin macos-arm64
-      need assets/darwin_amd64 && fetch assets/darwin_amd64 yt-dlp_macos.zip x86_64-apple-darwin macos-amd64
-      echo "building the terminal versions…"
-      build x86_64-unknown-linux-musl terminal dist/mp3mkr-terminal-linux-x64 assets/linux_amd64
-      build aarch64-unknown-linux-musl terminal dist/mp3mkr-terminal-linux-arm64 assets/linux_arm64
-      build x86_64-pc-windows-gnu terminal dist/mp3mkr-terminal-windows.exe assets/windows_amd64
-      build aarch64-apple-darwin terminal dist/mp3mkr-terminal-macos-apple-silicon assets/darwin_arm64
-      build x86_64-apple-darwin terminal dist/mp3mkr-terminal-macos-intel assets/darwin_amd64 ;;
+      W=x86_64-pc-windows-gnu
+      echo "building the Windows versions…"
+      build $W "" $D/mp3mkr-windows-web.exe assets/windows_amd64
+      build $W lite $D/mp3mkr-windows-web-lite.exe
+      build $W "terminal lite" $D/mp3mkr-windows-terminal-lite.exe ;;
     android)
       sh android/build-apk.sh ${REFRESH:+--refresh}
-      cp dist/mp3mkr.apk dist/mp3mkr-android.apk ;;
-    *) echo "unknown target $t (linux, windows, macos, server, lite, terminal, android)"; exit 1 ;;
+      mv dist/mp3mkr.apk $D/mp3mkr-android.apk ;;
+    *) echo "unknown system $t (linux, macos, windows, android)"; exit 1 ;;
   esac
 done
-ls -lh dist/
+ls -lhR dist/

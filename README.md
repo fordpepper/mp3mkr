@@ -21,29 +21,38 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 
 ## Download
 
-Get the newest version from **Releases**:
+Get the newest version from **Releases**. Every system has the same three kinds,
+sorted by system:
 
-| System  | File | How to start |
-|---------|------|--------------|
-| Android | `mp3mkr-android.apk` | Open it on the phone and allow installing. Share a playlist to mp3mkr to add it. |
-| Linux   | `mp3mkr-linux` | `chmod +x mp3mkr-linux && ./mp3mkr-linux` (or *Properties → Allow executing*, then double-click) |
-| macOS   | `mp3mkr-macos-apple-silicon` or `mp3mkr-macos-intel` | In Terminal: `chmod +x mp3mkr-macos-*` then open it; the first time *System Settings → Privacy & Security → Open Anyway* |
-| Windows | `mp3mkr-windows.exe` | Run it once. It adds itself to the Start menu. |
+| System  | Web (tools built in) | Web lite | Terminal lite |
+|---------|----------------------|----------|---------------|
+| Linux   | `mp3mkr-linux-web` | `mp3mkr-linux-web-lite.tar.gz` | `mp3mkr-linux-terminal-lite` |
+| macOS   | `mp3mkr-macos-web` | `mp3mkr-macos-web-lite.zip` | `mp3mkr-macos-terminal-lite` |
+| Windows | `mp3mkr-windows-web.exe` | `mp3mkr-windows-web-lite.exe` | `mp3mkr-windows-terminal-lite.exe` |
+| Android | `mp3mkr-android.apk` | | |
 
-Everything it needs (yt-dlp, ffmpeg, a JavaScript runtime) is built in.
+- **Web** opens mp3mkr in the browser. Everything it needs (yt-dlp, ffmpeg, a
+  JavaScript runtime) is built in, so it is big (80–95 MB) and works without downloads.
+- **Web lite** is the same in 2–4 MB: it downloads the tools into the temp folder when it
+  starts (RAM on many Linux systems), and the system clears them again.
+- **Terminal lite** runs only in the terminal (4–5 MB), and gets the tools like web lite.
+- **Android:** open the APK on the phone and allow installing. Share a playlist to
+  mp3mkr to add it. Everything is built in.
 
-**Little disk space?** The *lite* versions (`mp3mkr-linux-lite.tar.gz`,
-`mp3mkr-macos-lite-apple-silicon.zip`, `mp3mkr-macos-lite-intel.zip`,
-`mp3mkr-windows-lite.exe`, 2–4 MB) have nothing built in. They download the tools into
-the temp folder when they start (RAM on many Linux systems), and the system clears
-them again. Not for Android: Android only runs programs that come inside the app.
+Linux runs on x64 PCs, macOS on Apple Silicon Macs (M1 and newer), Windows on x64 PCs.
+
+How to start them:
+
+- **Linux:** `chmod +x mp3mkr-linux-web && ./mp3mkr-linux-web` (or *Properties → Allow
+  executing*, then double-click). The lite one: unpack the `.tar.gz` and start `mp3mkr`.
+- **macOS:** in Terminal `chmod +x mp3mkr-macos-web` and open it; the lite one is an app
+  in the zip. The first time: *System Settings → Privacy & Security → Open Anyway*.
+- **Windows:** run the `.exe` once. The web versions add themselves to the Start menu.
 
 ## Terminal version
 
-`mp3mkr-terminal-linux-x64`, `mp3mkr-terminal-linux-arm64`, `mp3mkr-terminal-windows.exe`,
-`mp3mkr-terminal-macos-apple-silicon` and `mp3mkr-terminal-macos-intel` run only in the
-terminal, with everything built in (on Linux and macOS: `chmod +x` it first, like the app).
-Started without anything after it, it shows a full-screen view:
+The `terminal-lite` files run only in the terminal (on Linux and macOS: `chmod +x` it
+first). Started without anything after it, it shows a full-screen view:
 
 - **a** (or just paste a link) adds a playlist, **s** syncs it, **S** syncs all,
   **Enter** shows its songs (**/** searches), **c** checks for changes, **p** pauses
@@ -53,31 +62,31 @@ Started without anything after it, it shows a full-screen view:
 Commands for scripts and servers:
 
 ```
-mp3mkr-terminal-linux-x64 list                      playlists and whether they are up to date
-mp3mkr-terminal-linux-x64 add LINK [FOLDER] -sync   add a playlist and download it
-mp3mkr-terminal-linux-x64 sync [NAME…|all]          download what is new, remove what is gone
-mp3mkr-terminal-linux-x64 check · songs NAME · logs -f · remove NAME [-delete] · stop
-mp3mkr-terminal-linux-x64 preview LINK              which YouTube version each song would get
+mp3mkr-linux-terminal-lite list                      playlists and whether they are up to date
+mp3mkr-linux-terminal-lite add LINK [FOLDER] -sync   add a playlist and download it
+mp3mkr-linux-terminal-lite sync [NAME…|all]          download what is new, remove what is gone
+mp3mkr-linux-terminal-lite check · songs NAME · logs -f · remove NAME [-delete] · stop
+mp3mkr-linux-terminal-lite preview LINK              which YouTube version each song would get
 ```
 
 It uses the same playlists and settings as the app. When the app (or the server, with
 `-port 47824`) is already running, the terminal shows and drives that one. Every other
-version does the same with `-terminal`, for example `./mp3mkr-linux -terminal sync all`.
+version does the same with `-terminal`, for example `./mp3mkr-linux-web -terminal sync all`.
 
 ## Run it on a home server (Linux)
 
-`mp3mkr-linux-server-x64` (PCs) or `mp3mkr-linux-server-arm64` (Raspberry Pi and other
-ARM boards) run in a terminal and share mp3mkr with every device in the network:
+`mp3mkr-linux-server` (x64 PCs, everything built in) runs in a terminal and shares
+mp3mkr with every device in the network:
 
 ```
-chmod +x mp3mkr-linux-server-x64 && ./mp3mkr-linux-server-x64
+chmod +x mp3mkr-linux-server && ./mp3mkr-linux-server
 ```
 
 It prints a link and a QR code. Open the link (or scan the code) on a phone or computer
 in the same network. Songs are saved on the server. The server has its own port (47824)
 and its own playlists and settings, so it can run next to the normal app.
 
-- **Stop it:** Ctrl+C, `./mp3mkr-linux-server-x64 -stop` from another terminal, or
+- **Stop it:** Ctrl+C, `./mp3mkr-linux-server -stop` from another terminal, or
   *Stop server* in the page's menu.
 - **Other devices cannot connect?** A firewall blocks them. With firewalld:
   `sudo firewall-cmd --permanent --add-port=47824/tcp && sudo firewall-cmd --reload`;

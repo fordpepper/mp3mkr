@@ -478,7 +478,7 @@ impl Sty {
     }
     fn c(&self, code: &str, s: &str) -> String {
         if self.on {
-            format!("\x1b[{code}m{s}\x1b[0m")
+            format!("\x1b[{}m{s}\x1b[0m", style(code))
         } else {
             s.to_string()
         }
@@ -987,6 +987,70 @@ const RED: &str = "31";
 const CYAN: &str = "36";
 const ACCENT: &str = "1;36";
 const REV: &str = "7";
+/// Lines of boxes.
+const BORDER: &str = "90";
+/// The empty part of a progress bar.
+const TRACK: &str = "2;90";
+/// The chosen tab.
+const SEL: &str = "1;7;36";
+
+/// How many colours the terminal shows: 0 the basic 16, 1 256, 2 any.
+static COLORS: LazyLock<u8> = LazyLock::new(|| {
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
+    // a light background: the basic colours read well on any
+    if let Some(bg) = env("COLORFGBG").rsplit(';').next() {
+        if matches!(bg, "7" | "15") {
+            return 0;
+        }
+    }
+    let ct = env("COLORTERM").to_lowercase();
+    let prog = env("TERM_PROGRAM");
+    if ct == "truecolor" || ct == "24bit" || std::env::var_os("WT_SESSION").is_some() || cfg!(windows)
+        || matches!(prog.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "ghostty" | "Hyper" | "Tabby")
+    {
+        2
+    } else if env("TERM").contains("256") || prog == "Apple_Terminal" {
+        1
+    } else {
+        0
+    }
+});
+
+/// The colours of a style, as the terminal shows them best.
+fn style(code: &str) -> &str {
+    match *COLORS {
+        2 => match code {
+            DIM => "38;2;128;132;142",
+            BORDER => "38;2;66;70;82",
+            TRACK => "38;2;50;53;62",
+            CYAN => "38;2;86;198;235",
+            ACCENT => "1;38;2;86;198;235",
+            GREEN => "38;2;74;212;122",
+            YELLOW => "38;2;242;184;64",
+            RED => "38;2;250;104;104",
+            REV => "38;2;226;228;234;48;2;52;56;68",
+            SEL => "1;38;2;12;14;18;48;2;86;198;235",
+            c => c,
+        },
+        1 => match code {
+            DIM => "38;5;245",
+            BORDER => "38;5;239",
+            TRACK => "38;5;237",
+            CYAN => "38;5;81",
+            ACCENT => "1;38;5;81",
+            GREEN => "38;5;78",
+            YELLOW => "38;5;214",
+            RED => "38;5;203",
+            REV => "38;5;254;48;5;238",
+            SEL => "1;38;5;16;48;5;81",
+            c => c,
+        },
+        _ => match code {
+            TRACK => "2",
+            c => c,
+        },
+    }
+}
 
 #[derive(Clone)]
 struct Span {
@@ -1062,7 +1126,7 @@ fn push_styled(out: &mut String, t: &str, s: &str) {
         out.push_str(t);
     } else {
         out.push_str("\x1b[");
-        out.push_str(s);
+        out.push_str(style(s));
         out.push('m');
         out.push_str(t);
         out.push_str("\x1b[0m");
@@ -1076,14 +1140,14 @@ fn boxed(title: &str, right: &str, body: Vec<Line>, w: usize, h: usize) -> Vec<L
     let t = if title.is_empty() { String::new() } else { format!(" {title} ") };
     let rt = if right.is_empty() { String::new() } else { format!(" {right} ") };
     let dash = w.saturating_sub(3 + width(&t) + width(&rt));
-    out.push(Line::new().add("╭─", DIM).add(t, BOLD).add("─".repeat(dash), DIM).add(rt, DIM).add("╮", DIM));
+    out.push(Line::new().add("╭─", BORDER).add(t, BOLD).add("─".repeat(dash), BORDER).add(rt, DIM).add("╮", BORDER));
     for i in 0..h.saturating_sub(2) {
         let l = body.get(i).cloned().unwrap_or_default();
         let mut s = String::new();
         render_line(&mut s, &l, iw);
-        out.push(Line { spans: vec![sp("│ ", DIM), Span { t: s, s: RAW }, sp(" │", DIM)], right: vec![] });
+        out.push(Line { spans: vec![sp("│ ", BORDER), Span { t: s, s: RAW }, sp(" │", BORDER)], right: vec![] });
     }
-    out.push(Line::new().add(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), DIM));
+    out.push(Line::new().add(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), BORDER));
     out
 }
 
@@ -2092,6 +2156,16 @@ impl App {
             logo.push_str(BARS[lvl.min(7)]);
         }
         let mut l = Line::new().add(" ", "").add(logo, ACCENT).add(" mp3mkr", BOLD).add(format!(" {VERSION}"), DIM);
+        let place = match self.view {
+            View::Main => String::new(),
+            View::Songs => self.playlists().into_iter().find(|p| p.id == self.songs.id).map(|p| p.name).unwrap_or_default(),
+            View::Logs => "Logs".into(),
+            View::Settings => "Settings".into(),
+            View::About => "About".into(),
+        };
+        if !place.is_empty() {
+            l = l.add("  ›  ", BORDER).add(fit(&place, 40), "");
+        }
         if !self.local {
             l = l.add("  · connected", DIM);
         }
@@ -2197,7 +2271,8 @@ impl App {
         let mut body: Vec<Line> = Vec::new();
         if ps.is_empty() {
             body.push(Line::new());
-            body.push(Line::new().add("  No playlists yet.", BOLD));
+            body.push(Line::new().add("  ▄▇▅  ", ACCENT).add("No playlists yet", BOLD));
+            body.push(Line::new());
             body.push(Line::new().add("  Press ", DIM).add(" a ", REV).add(" and paste an Apple Music, Spotify or YouTube Music playlist link,", DIM));
             body.push(Line::new().add("  or just paste the link here.", DIM));
         } else {
@@ -2266,7 +2341,15 @@ impl App {
                 '+' => Line::new().add("  + ", GREEN).add(r.1.clone(), "").r("new", GREEN),
                 '−' => Line::new().add("  − ", YELLOW).add(r.1.clone(), DIM).r("removed from the playlist", YELLOW),
                 '✗' => Line::new().add("  ✗ ", RED).add(r.1.clone(), RED),
-                _ => Line::new().add(format!("{num:>3} "), DIM).add(r.1.clone(), "").r(r.2.clone(), DIM),
+                _ => {
+                    // title first, the artist quieter
+                    let (artist, title) = r.1.split_once(" - ").unwrap_or(("", &r.1));
+                    let mut l = Line::new().add(format!("{num:>3}  "), BORDER).add(title.to_string(), "");
+                    if !artist.is_empty() {
+                        l = l.add(format!("  {artist}"), DIM);
+                    }
+                    l.r(r.2.clone(), DIM)
+                }
             };
             body.push(l);
         }
@@ -2296,7 +2379,7 @@ impl App {
         let mut tabs = Line::new().add(" ", "");
         for (i, n) in names.iter().enumerate() {
             if i == self.tab {
-                tabs = tabs.add(format!(" {n} "), REV);
+                tabs = tabs.add(format!(" {n} "), SEL);
             } else {
                 tabs = tabs.add(format!(" {n} "), DIM);
             }
@@ -2493,21 +2576,21 @@ fn progress_line(p: &Playlist, iw: usize, selected: bool, frame: usize) -> Line 
     if p.eta > 0 {
         info.push(format!("{} left", fmt_left(p.eta)));
     }
-    let info = info.join(" · ");
+    let mut info = info.join(" · ");
     let bar_w = (iw / 3).clamp(10, 40);
     let mut l = Line { spans: vec![mark], right: vec![] };
     if p.todo > 0 {
         let frac = (p.done as f64 / p.todo as f64).clamp(0.0, 1.0);
-        let full = (frac * bar_w as f64).round() as usize;
-        l = l.add("━".repeat(full), CYAN).add("━".repeat(bar_w - full), DIM);
+        // half steps: ━ full, ╸ half
+        let halves = (frac * bar_w as f64 * 2.0).round() as usize;
+        let (full, half) = (halves / 2, halves % 2);
+        l = l.add("━".repeat(full), CYAN).add("╸".repeat(half), CYAN).add("━".repeat(bar_w - full - half), TRACK);
+        info = format!("{:>3}%  {info}", (frac * 100.0).round() as i64);
     } else {
         // not known yet: a light runs along the bar
         let pos = frame % (bar_w + 6);
-        let mut s = String::new();
-        for i in 0..bar_w {
-            s.push(if i + 3 >= pos && i < pos { '━' } else { '─' });
-        }
-        l = l.add(s, CYAN);
+        let (a, b) = (pos.saturating_sub(4).min(bar_w), pos.min(bar_w));
+        l = l.add("━".repeat(a), TRACK).add("━".repeat(b - a), CYAN).add("━".repeat(bar_w - b), TRACK);
     }
     l = l.add(format!("  {info}"), "");
     let room = iw.saturating_sub(bar_w + width(&info) + 6);
