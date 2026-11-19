@@ -12,12 +12,15 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick;
   folders can be changed any time in *Settings → Folders* and the songs move along.
+- The song list shows each song's cover, and the top of the page the songs saved last.
 - Downloads can be paused and resumed. *Logs* shows every step in detail.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 - Written in Rust: it uses about 3 MB of memory while it waits.
 
 ![mp3mkr](docs/screenshot.png)
+
+<img src="docs/songs.png" alt="The song list with covers" width="340">
 
 ## Download
 
@@ -35,7 +38,8 @@ sorted by system:
   JavaScript runtime) is built in, so it is big (80–95 MB) and works without downloads.
 - **Web lite** is the same in 2–4 MB: it downloads the tools into the temp folder when it
   starts (RAM on many Linux systems), and the system clears them again.
-- **Terminal lite** runs only in the terminal (4–5 MB), and gets the tools like web lite.
+- **Terminal lite** runs only in the terminal (about 4 MB) with a simple numbered menu,
+  and gets the tools like web lite.
 - **Android:** open the APK on the phone and allow installing. Share a playlist to
   mp3mkr to add it. Everything is built in.
 
@@ -52,12 +56,13 @@ How to start them:
 ## Terminal version
 
 The `terminal-lite` files run only in the terminal (on Linux and macOS: `chmod +x` it
-first). Started without anything after it, it shows a full-screen view:
+first). Started without anything after it, it shows a short numbered menu: type a
+number and press Enter. You can also just paste a playlist link.
 
-- **a** (or just paste a link) adds a playlist, **s** syncs it, **S** syncs all,
-  **Enter** shows its songs (**/** searches), **c** checks for changes, **p** pauses
-- **m** moves it to another folder, **o** opens the folder, **x** removes it
-- **,** settings (the same five tabs as the app), **l** all logs, **?** help, **q** quits
+![mp3mkr in the terminal](docs/terminal.png)
+
+Settings has only four things: sound quality, explicit versions, deleting songs that
+leave a playlist, and file names. Everything else stays as set in the app.
 
 Commands for scripts and servers:
 

@@ -325,6 +325,15 @@ fn route(req: &Req) -> Resp {
         ("GET", "/api/ping") => resp(200, "text/plain; charset=utf-8", APP_NAME),
         ("GET", "/api/version") => resp(200, "text/plain; charset=utf-8", build_tag()),
         ("GET", "/api/state") => json_resp(200, &api::snapshot()),
+        ("GET", "/api/recent") => json_resp(200, &api::recent(6)),
+        ("GET", "/api/art") => match api::art(req.q("id").unwrap_or(""), req.q("f").unwrap_or("")) {
+            Some((mime, b)) => {
+                let mut r = resp(200, &mime, b);
+                r.headers.push(("Cache-Control".into(), "private, max-age=600".into()));
+                r
+            }
+            None => text(404, "no cover"),
+        },
         ("POST", p) if p.starts_with("/api/") => {
             let body: Body = serde_json::from_slice(&req.body).unwrap_or_default();
             match api::post(p, &body) {

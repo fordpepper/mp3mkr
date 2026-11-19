@@ -1,13 +1,11 @@
-//! The terminal version: a full-screen view to use mp3mkr with the keyboard, and
+//! The terminal version: a numbered menu (type a number, it does that), and
 //! commands for scripts (`list`, `add`, `sync`, …). It runs mp3mkr itself, or
 //! drives the copy that is already running on this computer.
 
-use crate::names::{check_template, expand_name, NameInfo, NAME_CODES};
+use crate::names::{expand_name, NameInfo};
 use crate::sources;
 use crate::state::*;
 use crate::{APP_NAME, DEFAULT_PORT, VERSION};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crossterm::{cursor, execute, terminal};
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
 use std::net::TcpListener;
@@ -205,6 +203,7 @@ struct Opts {
 
 pub fn main(args: Vec<String>) -> i32 {
     LOG_STDERR.store(false, Ordering::SeqCst);
+    console_setup();
     crate::NO_BROWSER.store(true, Ordering::SeqCst);
     let mut o = Opts { port: DEFAULT_PORT };
     let mut rest = Vec::new();
@@ -262,7 +261,7 @@ pub fn main(args: Vec<String>) -> i32 {
                 eprintln!("Not a terminal: use a command, see {} help", exe_name());
                 return 2;
             }
-            run_tui(link.clone())
+            menu(&link)
         }
         "list" | "ls" => cmd_list(&link),
         "add" => cmd_add(&link, &rest),
@@ -330,7 +329,7 @@ fn help() -> i32 {
     let st = Sty::stdout();
     outln!(
         "{}  keeps playlists as tagged MP3 files\n\n\
-         {}\n  {e}                       the full-screen view (keys are shown at the bottom)\n  \
+         {}\n  {e}                       a simple menu: type a number and it does that\n  \
          {e} list                  playlists and whether they are up to date\n  \
          {e} add LINK [FOLDER]     add a playlist (-flat: no folder of its own, -sync: sync it now)\n  \
          {e} sync [NAME…|all]      download what is new, remove what is gone\n  \
@@ -380,29 +379,6 @@ fn fit(s: &str, w: usize) -> String {
     out
 }
 
-/// Cuts the middle of a path: "/home/me/…/Top Songs".
-fn fit_path(s: &str, w: usize) -> String {
-    if width(s) <= w || w < 12 {
-        return fit(s, w);
-    }
-    let take = |it: &mut dyn Iterator<Item = char>, max: usize| -> (Vec<char>, usize) {
-        let (mut v, mut n) = (Vec::new(), 0);
-        for c in it {
-            let cw = c.width().unwrap_or(0);
-            if n + cw > max {
-                break;
-            }
-            v.push(c);
-            n += cw;
-        }
-        (v, n)
-    };
-    let (mut tail, tn) = take(&mut s.chars().rev(), w * 2 / 3);
-    tail.reverse();
-    let (head, _) = take(&mut s.chars(), w - tn - 1);
-    format!("{}…{}", head.into_iter().collect::<String>(), tail.into_iter().collect::<String>())
-}
-
 fn tilde(p: &str) -> String {
     let home = crate::platform::home_dir();
     if !home.is_empty() && p.starts_with(&home) && home.len() > 1 {
@@ -440,19 +416,6 @@ fn fmt_left(s: i64) -> String {
         format!("{m} min")
     } else {
         format!("{}h {}m", m / 60, m % 60)
-    }
-}
-
-fn ago(t: &T) -> String {
-    if t.is_zero() {
-        return String::new();
-    }
-    let s = t.since().as_secs();
-    match s {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", s / 60),
-        3600..=86399 => format!("{}h ago", s / 3600),
-        _ => format!("{} days ago", s / 86400),
     }
 }
 
@@ -614,8 +577,10 @@ fn follow(link: &Link, ids: &[String], show_log: bool) -> Vec<Playlist> {
             status_on = false;
         }
         if show_log {
-            for (t, m) in &lines {
-                outln!("{} {}", st.d(t), st.c(log_color(m), m));
+            for (_, m) in &lines {
+                if let Some(x) = short_log(m) {
+                    outln!("  {}", st.c(log_color(&x), &x));
+                }
             }
         }
         if !alive {
@@ -639,7 +604,7 @@ fn follow(link: &Link, ids: &[String], show_log: bool) -> Vec<Playlist> {
         idle_since = None;
         if tty {
             let p = busy[0];
-            let w = terminal::size().map(|s| s.0 as usize).unwrap_or(80).max(20);
+            let w = term_width().max(20);
             let mut s = format!("{} {}", SPIN[frame % SPIN.len()], p.name);
             if p.todo > 0 && p.state == "syncing" {
                 s += &format!(" · {} {}/{}", if p.phase.is_empty() { "Syncing" } else { &p.phase }, p.done, p.todo);
@@ -690,32 +655,17 @@ fn cmd_add(link: &Link, a: &[String]) -> i32 {
         eprintln!("usage: {} add LINK [FOLDER] [-flat] [-sync]", exe_name());
         return 2;
     }
-    let snap = live().snap.clone();
-    let root = pos.get(1).map(|f| untilde(f)).unwrap_or_else(|| {
-        let r = sources::s(&snap["lastRoot"]);
-        if r.is_empty() {
-            sources::s(&snap["defaultRoot"])
-        } else {
-            r
-        }
-    });
-    let root = abs(Path::new(&root)).to_string_lossy().into_owned();
-    let id = match link.post("/api/add", json!({"url": pos[0], "root": root, "flat": flat})) {
-        Ok(v) => sources::s(&v["id"]),
+    let root = pos.get(1).map(|f| untilde(f)).unwrap_or_else(default_root);
+    let st = Sty::stdout();
+    outln!("Reading the playlist…");
+    let p = match add_playlist(link, &pos[0], &root, flat) {
+        Ok(p) => p,
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", st.c(RED, &e));
             return 1;
         }
     };
-    let st = Sty::stdout();
-    outln!("Reading the playlist…");
-    std::thread::sleep(Duration::from_millis(300));
-    let ps = follow(link, std::slice::from_ref(&id), false);
-    let Some(p) = ps.first() else { return 1 };
-    if !p.error.is_empty() {
-        eprintln!("{}", st.c(RED, &format!("Could not read it: {}", p.error)));
-        return 1;
-    }
+    let p = &p;
     outln!(
         "Added {} ({}, {}) → {}",
         st.b(&p.name),
@@ -896,6 +846,9 @@ fn preview(a: &[String]) -> i32 {
     }
     crate::setup_dirs(APP_NAME);
     load_config(); // only read: for "explicit versions"
+    if service == "youtube" {
+        std::thread::spawn(crate::tools::setup); // reading YouTube playlists needs yt-dlp
+    }
     let st = Sty::stdout();
     eprintln!("Reading the playlist…");
     let f = match sources::fetch_playlist(service, url) {
@@ -975,12 +928,9 @@ fn preview(a: &[String]) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------- the full-screen view
+// ---------------------------------------------------------------- colours
 
-/// A span that is already drawn (with its own colours).
-const RAW: &str = "raw";
 const DIM: &str = "2";
-const BOLD: &str = "1";
 const GREEN: &str = "32";
 const YELLOW: &str = "33";
 const RED: &str = "31";
@@ -1052,1553 +1002,215 @@ fn style(code: &str) -> &str {
     }
 }
 
-#[derive(Clone)]
-struct Span {
-    t: String,
-    s: &'static str,
-}
-fn sp(t: impl Into<String>, s: &'static str) -> Span {
-    Span { t: t.into(), s }
+
+// ---------------------------------------------------------------- the menu
+
+/// The terminal's width, for the one live status line.
+fn term_width() -> usize {
+    #[cfg(unix)]
+    unsafe {
+        let mut ws: libc::winsize = std::mem::zeroed();
+        if libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_col > 0 {
+            return ws.ws_col as usize;
+        }
+    }
+    std::env::var("COLUMNS").ok().and_then(|v| v.parse().ok()).unwrap_or(80)
 }
 
-#[derive(Default, Clone)]
-struct Line {
-    spans: Vec<Span>,
-    right: Vec<Span>,
-}
-impl Line {
-    fn new() -> Line {
-        Line::default()
+/// Windows: UTF-8 text and colours in the console window.
+#[cfg(windows)]
+fn console_setup() {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n: u32) -> *mut c_void;
+        fn GetConsoleMode(h: *mut c_void, m: *mut u32) -> i32;
+        fn SetConsoleMode(h: *mut c_void, m: u32) -> i32;
+        fn SetConsoleOutputCP(cp: u32) -> i32;
+        fn SetConsoleCP(cp: u32) -> i32;
     }
-    fn add(mut self, t: impl Into<String>, s: &'static str) -> Line {
-        self.spans.push(sp(t, s));
-        self
-    }
-    fn r(mut self, t: impl Into<String>, s: &'static str) -> Line {
-        self.right.push(sp(t, s));
-        self
-    }
-}
-
-/// Draws lines, cut to the width; the right part is aligned to the right edge.
-fn render_line(out: &mut String, l: &Line, w: usize) {
-    let rw: usize = l.right.iter().map(span_width).sum();
-    let room = if rw > 0 && rw + 2 < w { w - rw - 1 } else { w };
-    let mut used = 0;
-    for s in &l.spans {
-        if used >= room {
-            break;
-        }
-        if s.s == RAW {
-            // already drawn to its width (a line inside a box)
-            used += visible_width(&s.t);
-            out.push_str(&s.t);
-            continue;
-        }
-        let t = fit(&s.t, room - used);
-        used += width(&t);
-        push_styled(out, &t, s.s);
-    }
-    if rw > 0 && rw + 2 < w && used + rw <= w {
-        out.push_str(&" ".repeat(w - rw - used));
-        for s in &l.right {
-            if s.s == RAW {
-                out.push_str(&s.t);
-            } else {
-                push_styled(out, &s.t, s.s);
+    unsafe {
+        SetConsoleOutputCP(65001);
+        SetConsoleCP(65001);
+        for n in [-11i32 as u32, -12i32 as u32] {
+            let h = GetStdHandle(n);
+            let mut m = 0u32;
+            if GetConsoleMode(h, &mut m) != 0 {
+                SetConsoleMode(h, m | 0x4); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
             }
         }
-    } else if used < w {
-        out.push_str(&" ".repeat(w - used)); // every line is as wide as its place
+    }
+}
+#[cfg(not(windows))]
+fn console_setup() {}
+
+/// Asks a question; None when the input has ended (Ctrl+D).
+fn ask(q: &str) -> Option<String> {
+    outp!("{q}");
+    let _ = std::io::stdout().flush();
+    let mut s = String::new();
+    match std::io::stdin().read_line(&mut s) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(s.trim().trim_matches('"').trim_matches('\'').to_string()),
     }
 }
 
-fn span_width(s: &Span) -> usize {
-    if s.s == RAW {
-        visible_width(&s.t)
-    } else {
-        width(&s.t)
+fn yes(q: &str, default: bool) -> bool {
+    let hint = if default { "[Y/n]" } else { "[y/N]" };
+    match ask(&format!("{q} {} ", Sty::stdout().d(hint))) {
+        Some(a) if a.is_empty() => default,
+        Some(a) => matches!(a.to_lowercase().as_str(), "y" | "yes" | "j" | "ja" | "1"),
+        None => false,
     }
 }
 
-fn push_styled(out: &mut String, t: &str, s: &str) {
-    if s.is_empty() {
-        out.push_str(t);
-    } else {
-        out.push_str("\x1b[");
-        out.push_str(style(s));
-        out.push('m');
-        out.push_str(t);
-        out.push_str("\x1b[0m");
-    }
+fn is_link(s: &str) -> bool {
+    !sources::detect_service(s).is_empty()
 }
 
-/// A rounded box around lines, with a title in its top edge.
-fn boxed(title: &str, right: &str, body: Vec<Line>, w: usize, h: usize) -> Vec<Line> {
-    let mut out = Vec::new();
-    let iw = w.saturating_sub(4);
-    let t = if title.is_empty() { String::new() } else { format!(" {title} ") };
-    let rt = if right.is_empty() { String::new() } else { format!(" {right} ") };
-    let dash = w.saturating_sub(3 + width(&t) + width(&rt));
-    out.push(Line::new().add("╭─", BORDER).add(t, BOLD).add("─".repeat(dash), BORDER).add(rt, DIM).add("╮", BORDER));
-    for i in 0..h.saturating_sub(2) {
-        let l = body.get(i).cloned().unwrap_or_default();
-        let mut s = String::new();
-        render_line(&mut s, &l, iw);
-        out.push(Line { spans: vec![sp("│ ", BORDER), Span { t: s, s: RAW }, sp(" │", BORDER)], right: vec![] });
-    }
-    out.push(Line::new().add(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), BORDER));
-    out
+fn playlists_now(link: &Link) -> Vec<Playlist> {
+    snap_playlists(&link.state().unwrap_or_else(|_| live().snap.clone()))
 }
 
-/// A view without a frame: an optional heading, then the lines, with a margin.
-fn plain(title: &str, right: &str, body: Vec<Line>, w: usize, h: usize) -> Vec<Line> {
-    let iw = w.saturating_sub(4);
-    let mut out = Vec::new();
-    let mut rows = body.into_iter();
-    let mut head = Vec::new();
-    if !title.is_empty() || !right.is_empty() {
-        head.push(Line::new().add(title.to_string(), BOLD).r(right.to_string(), DIM));
-        head.push(Line::new());
-    }
-    for i in 0..h {
-        let l = if i < head.len() { head[i].clone() } else { rows.next().unwrap_or_default() };
-        let mut s = String::new();
-        render_line(&mut s, &l, iw);
-        out.push(Line { spans: vec![sp("  ", ""), Span { t: s, s: RAW }], right: vec![] });
-    }
-    out
-}
-
-/// Pre-rendered text (with its own colours) inside a box: its width is known.
-fn raw_width(l: &Line) -> usize {
-    l.spans.iter().map(span_width).sum()
-}
-fn visible_width(s: &str) -> usize {
-    let mut n = 0;
-    let mut esc = false;
-    for c in s.chars() {
-        if esc {
-            if c == 'm' {
-                esc = false;
-            }
-            continue;
-        }
-        if c == '\x1b' {
-            esc = true;
-            continue;
-        }
-        n += c.width().unwrap_or(0);
-    }
-    n
-}
-
-#[derive(Default, Clone)]
-struct Input {
-    s: Vec<char>,
-    cur: usize,
-}
-impl Input {
-    fn with(s: &str) -> Input {
-        let s: Vec<char> = s.chars().collect();
-        Input { cur: s.len(), s }
-    }
-    fn text(&self) -> String {
-        self.s.iter().collect()
-    }
-    fn set(&mut self, t: &str) {
-        *self = Input::with(t);
-    }
-    fn insert(&mut self, t: &str) {
-        for c in t.chars().filter(|c| !c.is_control()) {
-            self.s.insert(self.cur, c);
-            self.cur += 1;
-        }
-    }
-    /// Returns true when the key was for the text.
-    fn key(&mut self, k: &KeyEvent) -> bool {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        match k.code {
-            KeyCode::Char('a') if ctrl => self.cur = 0,
-            KeyCode::Char('e') if ctrl => self.cur = self.s.len(),
-            KeyCode::Char('u') if ctrl => {
-                self.s.drain(..self.cur);
-                self.cur = 0;
-            }
-            KeyCode::Char('k') if ctrl => self.s.truncate(self.cur),
-            KeyCode::Char('w') if ctrl => {
-                let mut i = self.cur;
-                while i > 0 && self.s[i - 1] == ' ' {
-                    i -= 1;
-                }
-                while i > 0 && self.s[i - 1] != ' ' && self.s[i - 1] != '/' {
-                    i -= 1;
-                }
-                self.s.drain(i..self.cur);
-                self.cur = i;
-            }
-            KeyCode::Char(c) if !ctrl => self.insert(&c.to_string()),
-            KeyCode::Backspace if self.cur > 0 => {
-                self.cur -= 1;
-                self.s.remove(self.cur);
-            }
-            KeyCode::Delete if self.cur < self.s.len() => {
-                self.s.remove(self.cur);
-            }
-            KeyCode::Left => self.cur = self.cur.saturating_sub(1),
-            KeyCode::Right => self.cur = (self.cur + 1).min(self.s.len()),
-            KeyCode::Home => self.cur = 0,
-            KeyCode::End => self.cur = self.s.len(),
-            KeyCode::Backspace | KeyCode::Delete => {}
-            _ => return false,
-        }
-        true
-    }
-    /// The text as one line of a given width, scrolled so the cursor shows.
-    /// Returns the line and the cursor's column.
-    fn view(&self, w: usize) -> (String, usize) {
-        let w = w.max(4);
-        let before: String = self.s[..self.cur].iter().collect();
-        let mut start = 0;
-        while width(&self.s[start..self.cur].iter().collect::<String>()) >= w {
-            start += 1;
-        }
-        let mut out = String::new();
-        let mut n = 0;
-        for c in &self.s[start..] {
-            let cw = c.width().unwrap_or(0);
-            if n + cw > w {
-                break;
-            }
-            out.push(*c);
-            n += cw;
-        }
-        let _ = before;
-        (out, width(&self.s[start..self.cur].iter().collect::<String>()))
-    }
-    /// Completes a folder name (Tab in a folder field).
-    fn complete_dir(&mut self) -> bool {
-        let t = untilde(&self.text());
-        let p = Path::new(&t);
-        let (dir, part) = if t.ends_with('/') || t.ends_with(std::path::MAIN_SEPARATOR) {
-            (p.to_path_buf(), String::new())
-        } else {
-            (p.parent().map(|x| x.to_path_buf()).unwrap_or_default(), p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
-        };
-        let Ok(rd) = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { &dir }) else { return false };
-        let mut names: Vec<String> = rd
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(&part) && (!n.starts_with('.') || part.starts_with('.')))
-            .collect();
-        names.sort();
-        if names.is_empty() {
-            return false;
-        }
-        // the longest common start
-        let mut common = names[0].clone();
-        for n in &names[1..] {
-            while !n.starts_with(&common) {
-                common.pop();
-            }
-        }
-        let sep = std::path::MAIN_SEPARATOR;
-        let mut full = dir.join(&common).to_string_lossy().into_owned();
-        if names.len() == 1 {
-            full.push(sep);
-        }
-        self.set(&tilde(&full));
-        true
-    }
-}
-
-#[derive(PartialEq, Clone, Copy)]
-enum View {
-    Main,
-    Songs,
-    Logs,
-    Settings,
-    About,
-}
-
-enum Dialog {
-    /// Adding (id empty) or moving a playlist.
-    Folder { id: String, name: String, link: Input, folder: Input, own: bool, field: usize, err: String },
-    Remove { id: String, name: String },
-    Quit,
-    /// A setting typed in: minutes, time of day, file name pattern.
-    Edit { key: String, label: String, input: Input, err: String },
-}
-
-#[derive(Default)]
-struct Songs {
-    id: String,
-    rows: Vec<(char, String, String)>, // kind (+ − ✗ or space), text, length
-    path: String,
-    at: Option<Instant>,
-}
-
-struct App {
-    link: Link,
-    local: bool,
-    view: View,
-    sel: usize,
-    dialog: Option<Dialog>,
-    msg: Option<(String, Instant, bool)>,
-    tab: usize,
-    row: usize,
-    songs: Songs,
-    scroll: usize,
-    log_back: usize,
-    filter: Option<Input>,
-    frame: usize,
-    snap: Value,
-    gen: u64,
-    done: bool,
-    last_busy: bool,
-    shown_title: String,
-}
-
-struct TermGuard;
-impl TermGuard {
-    fn on() -> std::io::Result<TermGuard> {
-        terminal::enable_raw_mode()?;
-        let mut o = std::io::stdout();
-        execute!(o, terminal::EnterAlternateScreen, cursor::Hide)?;
-        let _ = execute!(o, event::EnableBracketedPaste); // not in old Windows consoles: links are typed in then
-        let _ = execute!(o, terminal::SetTitle("mp3mkr"));
-        Ok(TermGuard)
-    }
-}
-fn restore_terminal() {
-    let mut o = std::io::stdout();
-    let _ = execute!(o, event::DisableBracketedPaste);
-    let _ = execute!(o, cursor::Show, terminal::LeaveAlternateScreen);
-    let _ = terminal::disable_raw_mode();
-}
-impl Drop for TermGuard {
-    fn drop(&mut self) {
-        restore_terminal();
-    }
-}
-
-fn run_tui(link: Link) -> i32 {
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |i| {
-        restore_terminal();
-        prev(i);
-    }));
-    let _g = match TermGuard::on() {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("cannot use this terminal: {e}");
-            return 1;
-        }
-    };
-    let mut app = App {
-        local: link.remote.is_none(),
-        link,
-        view: View::Main,
-        sel: 0,
-        dialog: None,
-        msg: None,
-        tab: 0,
-        row: 0,
-        songs: Songs::default(),
-        scroll: 0,
-        log_back: 0,
-        filter: None,
-        frame: 0,
-        snap: Value::Null,
-        gen: u64::MAX,
-        done: false,
-        last_busy: false,
-        shown_title: "mp3mkr".into(),
-    };
-    if !app.local {
-        app.say("Connected to the mp3mkr that is already running", false);
-    }
-    let mut last_draw = Instant::now() - Duration::from_secs(1);
-    let mut dirty = true;
-    let mut stopped = false;
-    while !app.done {
-        {
-            let l = live();
-            if l.gen != app.gen {
-                app.gen = l.gen;
-                app.snap = l.snap.clone();
-                if let Some((t, at)) = &l.toast {
-                    if at.elapsed() < Duration::from_secs(1) && app.msg.as_ref().map(|m| &m.0 != t).unwrap_or(true) {
-                        app.msg = Some((t.clone(), *at, false));
-                    }
-                }
-                if !l.alive {
-                    stopped = true;
-                }
-                dirty = true;
-            }
-        }
-        if stopped || (app.local && quitting()) {
-            break;
-        }
-        let busy = app.busy() || !app.tools_ready();
-        if busy != app.last_busy {
-            app.last_busy = busy;
-            dirty = true;
-        }
-        // animations only while something happens
-        if dirty || (busy && last_draw.elapsed() >= Duration::from_millis(100)) {
-            app.frame += 1;
-            app.draw();
-            last_draw = Instant::now();
-            dirty = false;
-        }
-        if event::poll(Duration::from_millis(if busy { 60 } else { 250 })).unwrap_or(false) {
-            match event::read() {
-                Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => app.key(k),
-                Ok(Event::Paste(s)) => app.paste(&s),
-                Ok(Event::Resize(..)) => {}
-                _ => continue,
-            }
-            dirty = true;
-        }
-        if let Some((_, at, _)) = &app.msg {
-            if at.elapsed() > Duration::from_secs(6) {
-                app.msg = None;
-                dirty = true;
-            }
-        }
-    }
-    drop(_g);
-    if stopped {
-        outln!("The mp3mkr this terminal was showing has stopped.");
-        return 1;
-    }
-    0
-}
-
-impl App {
-    fn playlists(&self) -> Vec<Playlist> {
-        snap_playlists(&self.snap)
-    }
-    fn settings(&self) -> Settings {
-        snap_settings(&self.snap)
-    }
-    fn busy(&self) -> bool {
-        self.playlists().iter().any(|p| !p.state.is_empty())
-    }
-    fn tools_ready(&self) -> bool {
-        self.snap["tools"]["ready"].as_bool().unwrap_or(true)
-    }
-    fn current(&self) -> Option<Playlist> {
-        let ps = self.playlists();
-        ps.get(self.sel.min(ps.len().saturating_sub(1))).cloned()
-    }
-    fn say(&mut self, m: &str, err: bool) {
-        self.msg = Some((m.to_string(), Instant::now(), err));
-    }
-    fn act(&mut self, path: &str, body: Value, ok: &str) -> Option<Value> {
-        match self.link.post(path, body) {
-            Ok(v) => {
-                if !ok.is_empty() {
-                    self.say(ok, false);
-                }
-                Some(v)
-            }
-            Err(e) => {
-                self.say(&e, true);
-                None
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ keys
-
-    fn paste(&mut self, s: &str) {
-        let s = s.trim();
-        match &mut self.dialog {
-            Some(Dialog::Folder { link, folder, field, err, .. }) => {
-                err.clear();
-                if *field == 0 {
-                    link.insert(s);
-                    if !sources::detect_service(&link.text()).is_empty() {
-                        *field = 1; // a whole link: on to the folder
-                    }
-                } else if *field == 1 {
-                    folder.insert(s);
-                }
-            }
-            Some(Dialog::Edit { input, .. }) => input.insert(s),
-            None if self.view == View::Main && !sources::detect_service(s).is_empty() => {
-                // pasting a link on the main view starts adding it
-                self.open_add();
-                if let Some(Dialog::Folder { link, field, .. }) = &mut self.dialog {
-                    link.set(s);
-                    *field = 1;
-                }
-            }
-            _ => {
-                if let Some(f) = &mut self.filter {
-                    f.insert(s);
-                }
-            }
-        }
-    }
-
-    fn key(&mut self, k: KeyEvent) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && k.code == KeyCode::Char('c') {
-            if self.dialog.is_some() && !matches!(self.dialog, Some(Dialog::Quit)) {
-                self.dialog = None;
-                return;
-            }
-            self.ask_quit();
-            return;
-        }
-        if self.dialog.is_some() {
-            self.dialog_key(k);
-            return;
-        }
-        if let Some(f) = &mut self.filter {
-            match k.code {
-                KeyCode::Esc => self.filter = None,
-                KeyCode::Enter => {
-                    if f.s.is_empty() {
-                        self.filter = None;
-                    } else {
-                        self.filter = Some(f.clone()); // keep it, stop typing
-                        self.filter.as_mut().unwrap().cur = usize::MAX; // marker: done typing
-                    }
-                }
-                _ if f.cur != usize::MAX => {
-                    f.key(&k);
-                    self.scroll = 0;
-                }
-                _ => {}
-            }
-            if self.filter.as_ref().map(|f| f.cur != usize::MAX).unwrap_or(false) {
-                return;
-            }
-        }
-        match self.view {
-            View::Main => self.main_key(k),
-            View::Songs => self.list_key(k, true),
-            View::Logs => self.list_key(k, false),
-            View::Settings => self.settings_key(k),
-            View::About => {
-                if matches!(k.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Enter | KeyCode::Backspace) {
-                    self.view = View::Main;
-                }
-            }
-        }
-    }
-
-    fn ask_quit(&mut self) {
-        if self.local && self.busy() {
-            self.dialog = Some(Dialog::Quit);
-        } else {
-            self.done = true;
-        }
-    }
-
-    fn open_add(&mut self) {
-        let root = {
-            let r = sources::s(&self.snap["lastRoot"]);
-            if r.is_empty() {
-                sources::s(&self.snap["defaultRoot"])
-            } else {
-                r
-            }
-        };
-        self.dialog = Some(Dialog::Folder { id: String::new(), name: String::new(), link: Input::default(), folder: Input::with(&tilde(&root)), own: true, field: 0, err: String::new() });
-    }
-
-    fn open_move(&mut self, p: &Playlist) {
-        self.dialog = Some(Dialog::Folder {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            link: Input::default(),
-            folder: Input::with(&tilde(&p.root)),
-            own: p.dir != ".",
-            field: 1,
-            err: String::new(),
-        });
-    }
-
-    fn main_key(&mut self, k: KeyEvent) {
-        let ps = self.playlists();
-        let n = ps.len();
-        let cur = self.current();
-        match k.code {
-            KeyCode::Char('q') => self.ask_quit(),
-            KeyCode::Up | KeyCode::Char('k') => self.sel = self.sel.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => self.sel = (self.sel + 1).min(n.saturating_sub(1)),
-            KeyCode::Home => self.sel = 0,
-            KeyCode::End => self.sel = n.saturating_sub(1),
-            KeyCode::Char('a') | KeyCode::Char('+') | KeyCode::Insert => self.open_add(),
-            KeyCode::Char('s') => {
-                if let Some(p) = cur {
-                    if p.state.is_empty() {
-                        self.act("/api/sync", json!({"id": p.id}), "");
-                    } else {
-                        self.say(&format!("{} is busy", p.name), false);
-                    }
-                }
-            }
-            KeyCode::Char('S') => {
-                if n > 0 {
-                    self.act("/api/sync", json!({"id": ""}), "Syncing every playlist");
-                }
-            }
-            KeyCode::Char('c') => {
-                if let Some(p) = cur {
-                    self.act("/api/check", json!({"id": p.id, "force": true}), "");
-                }
-            }
-            KeyCode::Char('C') => {
-                self.act("/api/check", json!({"id": "", "force": true}), "Checking every playlist");
-            }
-            KeyCode::Char('p') | KeyCode::Char(' ') => {
-                if self.busy() {
-                    let paused = self.snap["paused"].as_bool().unwrap_or(false);
-                    self.act("/api/pause", json!({"pause": !paused}), if paused { "Resumed" } else { "Paused: nothing downloads until you press p again" });
-                } else {
-                    self.say("Nothing is downloading", false);
-                }
-            }
-            KeyCode::Char('o') => {
-                if let Some(p) = cur {
-                    let path = p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                    if self.act("/api/open", json!({"id": p.id}), "").is_some() {
-                        self.say(&format!("Opened {}", tilde(&path)), false);
-                    }
-                }
-            }
-            KeyCode::Char('m') => {
-                if let Some(p) = cur {
-                    self.open_move(&p);
-                }
-            }
-            KeyCode::Char('x') | KeyCode::Char('d') | KeyCode::Delete => {
-                if let Some(p) = cur {
-                    self.dialog = Some(Dialog::Remove { id: p.id.clone(), name: p.name.clone() });
-                }
-            }
-            KeyCode::Enter | KeyCode::Right => {
-                if let Some(p) = cur {
-                    self.open_songs(&p.id);
-                }
-            }
-            KeyCode::Char('l') | KeyCode::Char('L') => {
-                self.view = View::Logs;
-                self.log_back = 0;
-                self.filter = None;
-            }
-            KeyCode::Char(',') | KeyCode::Char('e') | KeyCode::F(2) => {
-                self.view = View::Settings;
-                self.row = 0;
-            }
-            KeyCode::Char('?') | KeyCode::Char('h') | KeyCode::Char('i') | KeyCode::F(1) => self.view = View::About,
-            _ => {}
-        }
-    }
-
-    fn open_songs(&mut self, id: &str) {
-        self.songs = Songs { id: id.to_string(), ..Default::default() };
-        self.load_songs();
-        self.view = View::Songs;
-        self.scroll = 0;
-        self.filter = None;
-    }
-
-    fn load_songs(&mut self) {
-        let Ok(v) = self.link.post("/api/tracks", json!({"id": self.songs.id})) else { return };
-        let mut rows = Vec::new();
-        for x in sources::arr(&v["failed"]) {
-            rows.push(('✗', sources::s(x), String::new()));
-        }
-        for x in sources::arr(&v["pending"]) {
-            rows.push(('+', sources::s(x), String::new()));
-        }
-        for x in sources::arr(&v["gone"]) {
-            rows.push(('−', sources::s(x), String::new()));
-        }
-        for x in sources::arr(&v["tracks"]) {
-            rows.push((' ', format!("{} - {}", sources::s(&x["artist"]), sources::s(&x["title"])), crate::sync::mmss(sources::n(&x["dur"]))));
-        }
-        self.songs.rows = rows;
-        self.songs.path = sources::s(&v["path"]);
-        self.songs.at = Some(Instant::now());
-    }
-
-    fn list_key(&mut self, k: KeyEvent, songs: bool) {
-        let page = terminal::size().map(|s| s.1 as usize).unwrap_or(24).saturating_sub(8).max(1);
-        if songs {
-            match k.code {
-                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Backspace => {
-                    self.view = View::Main;
-                    self.filter = None;
-                }
-                KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
-                KeyCode::Down | KeyCode::Char('j') => self.scroll += 1,
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
-                KeyCode::PageDown => self.scroll += page,
-                KeyCode::Home | KeyCode::Char('g') => self.scroll = 0,
-                KeyCode::End | KeyCode::Char('G') => self.scroll = usize::MAX / 2,
-                KeyCode::Char('/') => self.filter = Some(Input::default()),
-                KeyCode::Char('s') => {
-                    let id = self.songs.id.clone();
-                    self.act("/api/sync", json!({"id": id}), "");
-                }
-                KeyCode::Char('o') => {
-                    let id = self.songs.id.clone();
-                    if self.act("/api/open", json!({"id": id}), "").is_some() {
-                        let p = tilde(&self.songs.path);
-                        self.say(&format!("Opened {p}"), false);
-                    }
-                }
-                _ => {}
-            }
-        } else {
-            match k.code {
-                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('l') | KeyCode::Backspace => {
-                    self.view = View::Main;
-                    self.filter = None;
-                }
-                KeyCode::Up | KeyCode::Char('k') => self.log_back += 1,
-                KeyCode::Down | KeyCode::Char('j') => self.log_back = self.log_back.saturating_sub(1),
-                KeyCode::PageUp => self.log_back += page,
-                KeyCode::PageDown => self.log_back = self.log_back.saturating_sub(page),
-                KeyCode::Home | KeyCode::Char('g') => self.log_back = usize::MAX / 2,
-                KeyCode::End | KeyCode::Char('G') | KeyCode::Char('f') => self.log_back = 0,
-                KeyCode::Char('/') => self.filter = Some(Input::default()),
-                _ => {}
-            }
-        }
-    }
-
-    fn dialog_key(&mut self, k: KeyEvent) {
-        let Some(d) = self.dialog.as_mut() else { return };
-        match d {
-            Dialog::Quit => match k.code {
-                KeyCode::Char('y') | KeyCode::Char('q') | KeyCode::Enter => self.done = true,
-                _ => self.dialog = None,
-            },
-            Dialog::Remove { id, name } => {
-                let (id, name) = (id.clone(), name.clone());
-                match k.code {
-                    KeyCode::Char('k') | KeyCode::Enter => {
-                        self.dialog = None;
-                        self.act("/api/remove", json!({"id": id, "deleteFiles": false}), &format!("Removed {name}; its songs stay"));
-                    }
-                    KeyCode::Char('d') | KeyCode::Char('D') => {
-                        self.dialog = None;
-                        self.act("/api/remove", json!({"id": id, "deleteFiles": true}), &format!("Removed {name} and its songs"));
-                    }
-                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('n') => self.dialog = None,
-                    _ => {}
-                }
-                let n = self.playlists().len();
-                self.sel = self.sel.min(n.saturating_sub(1));
-            }
-            Dialog::Folder { id, link, folder, own, field, err, .. } => {
-                let adding = id.is_empty();
-                let first = if adding { 0 } else { 1 };
-                match k.code {
-                    KeyCode::Esc => self.dialog = None,
-                    KeyCode::Up | KeyCode::BackTab => *field = field.saturating_sub(1).max(first),
-                    KeyCode::Down => *field = (*field + 1).min(2),
-                    KeyCode::Tab => {
-                        if !(*field == 1 && folder.complete_dir()) {
-                            *field = if *field >= 2 { first } else { *field + 1 };
-                        }
-                    }
-                    KeyCode::Char(' ') if *field == 2 => *own = !*own,
-                    KeyCode::Left | KeyCode::Right if *field == 2 => *own = !*own,
-                    KeyCode::Enter => {
-                        if adding && *field == 0 && link.s.is_empty() {
-                            *err = "Paste a playlist link first".into();
-                            return;
-                        }
-                        let root = abs(Path::new(&untilde(&folder.text()))).to_string_lossy().into_owned();
-                        let (id, url, flat) = (id.clone(), link.text(), !*own);
-                        let res = if adding {
-                            self.link.post("/api/add", json!({"url": url.trim(), "root": root, "flat": flat}))
-                        } else {
-                            self.link.post("/api/move", json!({"id": id, "root": root, "flat": flat}))
-                        };
-                        match res {
-                            Ok(v) => {
-                                self.dialog = None;
-                                if adding {
-                                    let nid = sources::s(&v["id"]);
-                                    // the new playlist is selected as soon as it shows
-                                    let ps = self.link.state().map(|s| snap_playlists(&s)).unwrap_or_default();
-                                    if let Some(i) = ps.iter().position(|p| p.id == nid) {
-                                        self.sel = i;
-                                    }
-                                    self.say("Added. Reading the playlist… then press s to download it", false);
-                                } else {
-                                    self.say("Moving the songs…", false);
-                                }
-                            }
-                            Err(e) => {
-                                if let Some(Dialog::Folder { err, .. }) = self.dialog.as_mut() {
-                                    *err = e;
-                                }
-                            }
-                        }
-                    }
-                    _ => {
-                        let inp = if *field == 0 { Some(link) } else if *field == 1 { Some(folder) } else { None };
-                        if let Some(i) = inp {
-                            if i.key(&k) {
-                                err.clear();
-                            }
-                        }
-                    }
-                }
-            }
-            Dialog::Edit { key, input, err, .. } => match k.code {
-                KeyCode::Esc => self.dialog = None,
-                KeyCode::Enter => {
-                    let (key, t) = (key.clone(), input.text().trim().to_string());
-                    let v = match key.as_str() {
-                        "everyMin" => match t.parse::<i64>() {
-                            Ok(n) if (1..=1440).contains(&n) => json!(n),
-                            _ => {
-                                *err = "Type a number from 1 to 1440".into();
-                                return;
-                            }
-                        },
-                        "dailyAt" => {
-                            let t = if t.len() == 4 && t.as_bytes()[1] == b':' { format!("0{t}") } else { t };
-                            json!(t)
-                        }
-                        _ => json!(t),
-                    };
-                    match self.link.post("/api/settings", json!({ key: v })) {
-                        Ok(_) => self.dialog = None,
-                        Err(e) => *err = e,
-                    }
-                }
-                _ => {
-                    if input.key(&k) {
-                        err.clear();
-                    }
-                }
-            },
-        }
-    }
-
-    // ------------------------------------------------------------ settings
-
-    fn setting_rows(&self) -> Vec<SRow> {
-        let s = self.settings();
-        let on = |b: bool| if b { "On" } else { "Off" }.to_string();
-        let auto = self.snap["autoWorkers"].as_i64().unwrap_or(4);
-        match self.tab {
-            0 => vec![
-                SRow::new("Check regularly", "Looks for changes, no downloads", if s.every_min > 0 { format!("every {} min", s.every_min) } else { "Off".into() }, R::Every),
-                SRow::new("Check daily", "Once a day at a set time", if s.daily_at.is_empty() { "Off".into() } else { format!("at {}", s.daily_at) }, R::Daily),
-                SRow::new("Only on Wi-Fi", "No checks on mobile data", on(s.wifi_only), R::Toggle("wifiOnly", false)),
-                SRow::new("Sync automatically", "Download changes right away", on(s.auto_sync), R::Toggle("autoSync", false)),
-            ],
-            1 => vec![
-                SRow::new("Quality", "MP3 bitrate", if s.quality.is_empty() { "Best (V0)".into() } else { format!("{} kbps", s.quality) }, R::Cycle("quality", vec![json!(""), json!("320"), json!("192"), json!("128")])),
-                SRow::new("Explicit versions", "Prefer uncensored songs", on(!s.clean), R::Toggle("clean", true)),
-                SRow::new("Cover size", "Pixels, in each file", format!("{} px", s.cover_px()), R::Cycle("coverPx", vec![json!(0), json!(600), json!(1000)])),
-                SRow::new("Downloads at once", "Fewer use less memory", if s.workers < 1 { format!("Auto ({auto})") } else { s.workers.to_string() }, R::Workers),
-                SRow::new("Delete removed songs", "When they leave the playlist", on(!s.keep_removed), R::Toggle("keepRemoved", true)),
-            ],
-            2 => {
-                let cur = if s.naming.is_empty() { "t".to_string() } else { s.naming.clone() };
-                let presets = ["t", "ar - t", "n t", "n ar - t", "a - tn t"];
-                let own = !presets.contains(&cur.as_str());
-                let mut v: Vec<SRow> = presets
-                    .iter()
-                    .map(|p| SRow::new(&format!("{}.mp3", example_name(p)), "", if cur == *p { "●".into() } else { "○".into() }, R::Preset(p.to_string())))
-                    .collect();
-                v.push(SRow::new("Own pattern", "Type it with codes", if own { "●".into() } else { "○".into() }, R::Own));
-                if own {
-                    v.push(SRow::new(&format!("  {cur}"), &format!("→ {}.mp3", example_name(&cur)), "Edit".into(), R::Own));
-                }
-                v
-            }
-            3 => self
-                .playlists()
-                .iter()
-                .map(|p| {
-                    let f = p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| p.root.clone());
-                    SRow::new(&p.name, &tilde(&f), if p.dir == "." { "no own folder".into() } else { "own folder".into() }, R::Folder(p.id.clone()))
-                })
-                .collect(),
-            _ => {
-                let mut v = Vec::new();
-                // the terminal-only build has no window to keep running in the background
-                if !cfg!(feature = "terminal") {
-                    v.push(SRow::new("Check while closed", "Keeps running when checks are on", on(s.background), R::Toggle("background", false)));
-                    v.push(SRow::new("Start at login", "Quietly, in the background", on(s.start_at_login), R::Toggle("startAtLogin", false)));
-                }
-                v.push(SRow::new("Notifications", "When playlists change or finish", on(!s.quiet), R::Toggle("quiet", true)));
-                v
-            }
-        }
-    }
-
-    fn settings_key(&mut self, k: KeyEvent) {
-        let rows = self.setting_rows();
-        let s = self.settings();
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char(',') | KeyCode::Backspace => {
-                self.view = View::Main;
-                return;
-            }
-            KeyCode::Tab | KeyCode::Char(']') => {
-                self.tab = (self.tab + 1) % 5;
-                self.row = 0;
-                return;
-            }
-            KeyCode::BackTab | KeyCode::Char('[') => {
-                self.tab = (self.tab + 4) % 5;
-                self.row = 0;
-                return;
-            }
-            KeyCode::Char(c @ '1'..='5') => {
-                self.tab = c as usize - '1' as usize;
-                self.row = 0;
-                return;
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.row = self.row.saturating_sub(1);
-                return;
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.row = (self.row + 1).min(rows.len().saturating_sub(1));
-                return;
-            }
-            _ => {}
-        }
-        let Some(r) = rows.get(self.row.min(rows.len().saturating_sub(1))) else {
-            // nothing in this tab: arrows switch tabs
-            match k.code {
-                KeyCode::Left => self.tab = (self.tab + 4) % 5,
-                KeyCode::Right => self.tab = (self.tab + 1) % 5,
-                _ => {}
-            }
-            return;
-        };
-        let (left, right, enter) = (
-            k.code == KeyCode::Left || k.code == KeyCode::Char('-') || k.code == KeyCode::Char('h'),
-            k.code == KeyCode::Right || k.code == KeyCode::Char('+') || k.code == KeyCode::Char('l'),
-            k.code == KeyCode::Enter || k.code == KeyCode::Char(' '),
+/// One line per playlist: name, status, where from.
+fn overview(st: &Sty, ps: &[Playlist]) {
+    let nw = ps.iter().map(|p| width(&p.name)).max().unwrap_or(4).min(32);
+    let sw = ps.iter().map(|p| width(&status(p, "…").0)).max().unwrap_or(0);
+    for p in ps {
+        let (s, col) = status(p, "…");
+        let name = fit(&p.name, nw);
+        outln!(
+            "  {}{}  {}{}  {}",
+            st.b(&name),
+            " ".repeat(nw - width(&name)),
+            st.c(col, &s),
+            " ".repeat(sw - width(&s)),
+            st.d(&format!("{} · {}", svc(p), songs_word(p.total)))
         );
-        if !(left || right || enter) {
-            return;
+        if !p.error.is_empty() {
+            outln!("  {}", st.c(RED, &fit(&p.error, term_width().saturating_sub(4))));
         }
-        let set = |app: &mut App, key: &str, v: Value| {
-            app.act("/api/settings", json!({ key: v }), "");
-        };
-        match &r.kind {
-            R::Toggle(key, inv) => {
-                let cur = self.snap["settings"][*key].as_bool().unwrap_or(false);
-                let want = if left { *inv } else if right { !*inv } else { !cur };
-                if want != cur {
-                    set(self, key, json!(want));
-                }
-            }
-            R::Cycle(key, vals) => {
-                let cur = &self.snap["settings"][*key];
-                let i = vals.iter().position(|v| v == cur || (v.as_i64() == Some(0) && cur.as_i64().map(|x| x < 100).unwrap_or(false))).unwrap_or(0);
-                let n = vals.len();
-                let j = if left { (i + n - 1) % n } else { (i + 1) % n };
-                set(self, key, vals[j].clone());
-            }
-            R::Workers => {
-                let w = s.workers.clamp(0, 8);
-                let w = if left { (w - 1).max(0) } else if right || enter { if w >= 8 { 0 } else { w + 1 } } else { w };
-                set(self, "workers", json!(w));
-            }
-            R::Every => {
-                const STEPS: [i64; 10] = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];
-                if enter && k.code == KeyCode::Enter && s.every_min > 0 {
-                    self.dialog = Some(Dialog::Edit { key: "everyMin".into(), label: "Check every … minutes".into(), input: Input::with(&s.every_min.to_string()), err: String::new() });
-                } else if enter {
-                    set(self, "everyMin", json!(if s.every_min > 0 { 0 } else { 10 }));
-                } else if right {
-                    let n = STEPS.iter().copied().find(|x| *x > s.every_min).unwrap_or(1440);
-                    set(self, "everyMin", json!(n));
-                } else {
-                    let n = STEPS.iter().rev().copied().find(|x| *x < s.every_min).unwrap_or(0);
-                    set(self, "everyMin", json!(n));
-                }
-            }
-            R::Daily => {
-                if enter && k.code == KeyCode::Enter && !s.daily_at.is_empty() {
-                    self.dialog = Some(Dialog::Edit { key: "dailyAt".into(), label: "Check daily at (HH:MM)".into(), input: Input::with(&s.daily_at), err: String::new() });
-                } else if enter {
-                    set(self, "dailyAt", json!(if s.daily_at.is_empty() { "08:00" } else { "" }));
-                } else {
-                    let (h, m) = s.daily_at.split_once(':').map(|(h, m)| (h.parse::<i64>().unwrap_or(8), m.parse::<i64>().unwrap_or(0))).unwrap_or((8, 0));
-                    let t = (h * 60 + m + if right { 15 } else { -15 }).rem_euclid(1440);
-                    let t = t - t % 15;
-                    set(self, "dailyAt", json!(format!("{:02}:{:02}", t / 60, t % 60)));
-                }
-            }
-            R::Preset(p) => {
-                if enter {
-                    set(self, "naming", json!(p));
-                }
-            }
-            R::Own => {
-                if enter {
-                    let cur = if s.naming.is_empty() { "t".to_string() } else { s.naming.clone() };
-                    self.dialog = Some(Dialog::Edit { key: "naming".into(), label: "File names".into(), input: Input::with(&cur), err: String::new() });
-                }
-            }
-            R::Folder(id) => {
-                if enter {
-                    if let Some(p) = self.playlists().into_iter().find(|p| p.id == *id) {
-                        self.open_move(&p);
-                    }
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ drawing
-
-    fn draw(&mut self) {
-        let (w, h) = terminal::size().map(|(w, h)| (w as usize, h as usize)).unwrap_or((80, 24));
-        let w = w.max(20);
-        let h = h.max(8);
-        let mut lines: Vec<Line> = Vec::new();
-        lines.push(self.header(w));
-        lines.push(Line::new());
-        let body_h = h - 3;
-        let mut cursor_at: Option<(usize, usize)> = None;
-        let body = match self.view {
-            View::Main => self.main_view(w, body_h),
-            View::Songs => self.songs_view(w, body_h),
-            View::Logs => self.logs_view(w, body_h),
-            View::Settings => self.settings_view(w, body_h),
-            View::About => self.about_view(w, body_h),
-        };
-        lines.extend(body);
-        lines.truncate(h - 1);
-        while lines.len() < h - 1 {
-            lines.push(Line::new());
-        }
-        // a dialog in the middle, on its own
-        if self.dialog.is_some() {
-            for l in lines.iter_mut().skip(2) {
-                *l = Line::new();
-            }
-            let (dl, cur) = self.dialog_lines(w);
-            let top = (h.saturating_sub(dl.len())) / 2;
-            let dw = dl.iter().map(raw_width).max().unwrap_or(0);
-            let left = (w.saturating_sub(dw)) / 2;
-            for (i, l) in dl.into_iter().enumerate() {
-                if top + i < lines.len() {
-                    let mut pad = Line::new().add(" ".repeat(left), "");
-                    pad.spans.extend(l.spans);
-                    lines[top + i] = pad;
-                }
-            }
-            if let Some((r, c)) = cur {
-                cursor_at = Some((top + r, left + c));
-            }
-        }
-        if let Some(f) = &self.filter {
-            if f.cur != usize::MAX && matches!(self.view, View::Songs | View::Logs) {
-                let (t, c) = f.view(w.saturating_sub(12));
-                lines[h - 2] = Line::new().add(" / ", ACCENT).add(t, "").add("   Enter keep · Esc clear", DIM);
-                cursor_at = Some((h - 2, 3 + c));
-            }
-        }
-        let title = self.title();
-        if title != self.shown_title {
-            let _ = execute!(std::io::stdout(), terminal::SetTitle(&title));
-            self.shown_title = title;
-        }
-        let footer = self.footer(w);
-        let mut out = String::with_capacity(w * h * 2);
-        out.push_str("\x1b[?2026h"); // draw at once where the terminal supports it
-        for (i, l) in lines.iter().enumerate() {
-            out.push_str(&format!("\x1b[{};1H", i + 1));
-            render_line(&mut out, l, w);
-        }
-        // the last row stays one short: some consoles scroll when its last cell is written
-        out.push_str(&format!("\x1b[{};1H", h));
-        render_line(&mut out, &footer, w - 1);
-        out.push_str("\x1b[0m");
-        match cursor_at {
-            Some((r, c)) => out.push_str(&format!("\x1b[{};{}H\x1b[?25h", r + 1, c + 1)),
-            None => out.push_str("\x1b[?25l"),
-        }
-        out.push_str("\x1b[?2026l");
-        let mut o = std::io::stdout().lock();
-        let _ = o.write_all(out.as_bytes());
-        let _ = o.flush();
-    }
-
-    /// The window's title: progress while syncing.
-    fn title(&self) -> String {
-        let ps = self.playlists();
-        if let Some(p) = ps.iter().find(|p| p.state == "syncing" && p.todo > 0) {
-            return format!("mp3mkr · {} {}/{}", p.name, p.done, p.todo);
-        }
-        let n: i64 = ps.iter().map(|p| p.added + p.removed).sum();
-        if n > 0 {
-            return format!("mp3mkr · {n} change{}", if n == 1 { "" } else { "s" });
-        }
-        "mp3mkr".into()
-    }
-
-    fn spin(&self) -> &'static str {
-        SPIN[self.frame % SPIN.len()]
-    }
-
-    fn header(&self, _w: usize) -> Line {
-        // the logo: three bars, dancing while something happens
-        const BARS: [&str; 8] = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-        let busy = self.last_busy;
-        let mut logo = String::new();
-        for i in 0..3 {
-            let lvl = if busy {
-                let ph = (self.frame as f64 * 0.35 + i as f64 * 2.1).sin();
-                ((ph + 1.0) * 3.5) as usize
-            } else {
-                [3, 6, 4][i]
-            };
-            logo.push_str(BARS[lvl.min(7)]);
-        }
-        let mut l = Line::new().add(" ", "").add(logo, ACCENT).add(" mp3mkr", BOLD).add(format!(" {VERSION}"), DIM);
-        if !self.local {
-            l = l.add("  · connected", DIM);
-        }
-        let t = &self.snap["tools"];
-        if !t["error"].as_str().unwrap_or("").is_empty() {
-            l = l.r(format!("✗ {}", fit(t["error"].as_str().unwrap_or(""), 50)), RED);
-        } else if !t["ready"].as_bool().unwrap_or(true) {
-            let st = t["status"].as_str().unwrap_or("Getting ready");
-            l = l.r(format!("{} {}", self.spin(), fit(st, 50)), DIM);
-        } else if self.snap["paused"].as_bool().unwrap_or(false) {
-            l = l.r("⏸ Paused", YELLOW);
-        } else {
-            let ps = self.playlists();
-            let changed: i64 = ps.iter().filter(|p| p.state.is_empty()).map(|p| p.added + p.removed).sum();
-            if changed > 0 {
-                l = l.r(format!("● {changed} change{}", if changed == 1 { "" } else { "s" }), YELLOW);
-            } else if !ps.is_empty() && !busy {
-                l = l.r("✓ All up to date", GREEN);
-            }
-        }
-        l.r(" ", "")
-    }
-
-    fn footer(&self, w: usize) -> Line {
-        let keys: Vec<(&str, &str)> = if self.dialog.is_some() {
-            vec![]
-        } else {
-            match self.view {
-                View::Main => {
-                    let mut k = vec![("a", "add"), ("s", "sync"), ("⏎", "songs"), ("x", "remove")];
-                    if self.busy() {
-                        k.push(("p", if self.snap["paused"].as_bool().unwrap_or(false) { "resume" } else { "pause" }));
-                    }
-                    k.extend([("?", "more"), ("q", "quit")]);
-                    k
-                }
-                View::Songs => vec![("↑↓", "scroll"), ("/", "search"), ("esc", "back")],
-                View::Logs => vec![("↑↓", "scroll"), ("/", "search"), ("G", "newest"), ("esc", "back")],
-                View::Settings => vec![("tab", "next tab"), ("⏎", "change"), ("esc", "back")],
-                View::About => vec![("esc", "back")],
-            }
-        };
-        let mut l = Line::new().add(" ", "");
-        let mut used = 1;
-        // the quit and help keys stay; others are dropped from the end when too narrow
-        let must = |k: &str| k == "q" || k == "?" || k == "esc";
-        let need_must: usize = keys.iter().filter(|(k, _)| must(k)).map(|(k, d)| width(k) + width(d) + 5).sum();
-        let mut budget = w.saturating_sub(need_must + 2);
-        for (k, d) in &keys {
-            let cost = width(k) + width(d) + 5;
-            if !must(k) {
-                if cost > budget {
-                    continue;
-                }
-                budget -= cost;
-            }
-            l = l.add(format!(" {k} "), BOLD).add(format!("{d}   "), DIM);
-            used += cost;
-        }
-        if let Some((m, _, err)) = &self.msg {
-            let room = w.saturating_sub(used + 2);
-            if room > 10 {
-                l = l.r(fit(m, room), if *err { RED } else { GREEN }).r(" ", "");
-            }
-        }
-        l
-    }
-
-    fn main_view(&mut self, w: usize, h: usize) -> Vec<Line> {
-        let ps = self.playlists();
-        if self.sel >= ps.len() {
-            self.sel = ps.len().saturating_sub(1);
-        }
-        let iw = w.saturating_sub(4);
-        let mut body: Vec<Line> = Vec::new();
-        if ps.is_empty() {
-            body.push(Line::new().add("No playlists yet.", BOLD));
-            body.push(Line::new());
-            body.push(Line::new().add("Press ", DIM).add("a", BOLD).add(" or paste an Apple Music, Spotify or YouTube Music playlist link.", DIM));
-        }
-        // one line each: name, where from, status; progress or a problem below
-        let nw = ps.iter().map(|p| width(&p.name)).max().unwrap_or(0).clamp(8, 32).min(iw / 2);
-        let mut blocks: Vec<Vec<Line>> = Vec::new();
-        for (i, p) in ps.iter().enumerate() {
-            let selected = i == self.sel;
-            let mark = if selected { sp("▌ ", ACCENT) } else { sp("  ", "") };
-            let (st, col) = status(p, self.spin());
-            let name = fit(&p.name, nw);
-            let pad = nw - width(&name);
-            let mut info = format!("{} · {}", svc(p), songs_word(p.total));
-            if p.state.is_empty() && !p.last_sync.is_zero() {
-                info.push_str(&format!(" · synced {}", ago(&p.last_sync)));
-            }
-            let mut b = vec![Line {
-                spans: vec![mark, sp(name, if selected { ACCENT } else { "" }), sp(" ".repeat(pad + 3), ""), sp(info, DIM)],
-                right: vec![sp(st, col)],
-            }];
-            if p.state == "syncing" || p.state == "moving" {
-                b.push(progress_line(p, iw, false, self.frame));
-            } else if !p.error.is_empty() {
-                b.push(Line::new().add("  ", "").add(fit(&p.error, iw.saturating_sub(2)), RED));
-            } else if !p.warning.is_empty() {
-                b.push(Line::new().add("  ", "").add(fit(&p.warning, iw.saturating_sub(2)), YELLOW));
-            }
-            blocks.push(b);
-        }
-        // scroll so the selected playlist shows; the last line is the newest log
-        let room = h.saturating_sub(2);
-        let mut start = 0;
-        while start < self.sel && blocks[start..=self.sel].iter().map(|b| b.len()).sum::<usize>() > room {
-            start += 1;
-        }
-        for b in &blocks[start..] {
-            body.extend(b.iter().cloned());
-        }
-        body.truncate(room);
-        while body.len() < h.saturating_sub(1) {
-            body.push(Line::new());
-        }
-        if let Some((t, m)) = live().logs.last() {
-            body.push(Line::new().add(format!("{} ", t.get(..5).unwrap_or(t)), BORDER).add(m.trim().to_string(), DIM));
-        }
-        plain("", "", body, w, h)
-    }
-
-    fn songs_view(&mut self, w: usize, h: usize) -> Vec<Line> {
-        if self.songs.at.map(|t| t.elapsed() > Duration::from_secs(3)).unwrap_or(true) {
-            self.load_songs();
-        }
-        let p = self.playlists().into_iter().find(|p| p.id == self.songs.id);
-        let Some(p) = p else {
-            self.view = View::Main;
-            return Vec::new();
-        };
-        let iw = w.saturating_sub(4);
-        let filt = self.filter.as_ref().map(|f| f.text().to_lowercase()).unwrap_or_default();
-        let rows: Vec<&(char, String, String)> = self.songs.rows.iter().filter(|r| filt.is_empty() || r.1.to_lowercase().contains(&filt)).collect();
-        let mut head = vec![
-            Line::new().add(svc(&p).to_string(), DIM).add(" · ", DIM).add(songs_word(p.total), DIM).r(status(&p, self.spin()).0, status(&p, self.spin()).1),
-            Line::new().add(fit_path(&tilde(&self.songs.path), iw), DIM),
-        ];
-        if p.state == "syncing" {
-            head.push(progress_line(&p, iw, false, self.frame));
-        }
-        head.push(Line::new());
-        let room = h.saturating_sub(2 + head.len());
-        let max_scroll = rows.len().saturating_sub(room);
-        self.scroll = self.scroll.min(max_scroll);
-        let mut body = head;
-        let mut num = 0;
-        for (i, r) in rows.iter().enumerate() {
-            if r.0 == ' ' {
-                num += 1;
-            }
-            if i < self.scroll || body.len() >= h.saturating_sub(2) {
-                continue;
-            }
-            let l = match r.0 {
-                '+' => Line::new().add("  + ", GREEN).add(r.1.clone(), "").r("new", GREEN),
-                '−' => Line::new().add("  − ", YELLOW).add(r.1.clone(), DIM).r("removed from the playlist", YELLOW),
-                '✗' => Line::new().add("  ✗ ", RED).add(r.1.clone(), RED),
-                _ => {
-                    // title first, the artist quieter
-                    let (artist, title) = r.1.split_once(" - ").unwrap_or(("", &r.1));
-                    let mut l = Line::new().add(format!("{num:>3}  "), BORDER).add(title.to_string(), "");
-                    if !artist.is_empty() {
-                        l = l.add(format!("  {artist}"), DIM);
-                    }
-                    l.r(r.2.clone(), DIM)
-                }
-            };
-            body.push(l);
-        }
-        if rows.is_empty() {
-            body.push(Line::new().add(if filt.is_empty() { "  No songs yet: press s to sync" } else { "  Nothing found" }, DIM));
-        }
-        let pos = if rows.len() > room { format!("{}–{} of {}", self.scroll + 1, (self.scroll + room).min(rows.len()), rows.len()) } else { String::new() };
-        let title = if filt.is_empty() { p.name.clone() } else { format!("{} · “{}”", p.name, filt) };
-        plain(&fit(&title, w.saturating_sub(24)), &pos, body, w, h)
-    }
-
-    fn logs_view(&mut self, w: usize, h: usize) -> Vec<Line> {
-        let filt = self.filter.as_ref().map(|f| f.text().to_lowercase()).unwrap_or_default();
-        let logs: Vec<(String, String)> = live().logs.iter().filter(|(_, m)| filt.is_empty() || m.to_lowercase().contains(&filt)).cloned().collect();
-        let room = h.saturating_sub(2);
-        let max_back = logs.len().saturating_sub(room);
-        self.log_back = self.log_back.min(max_back);
-        let end = logs.len() - self.log_back;
-        let lines: Vec<Line> = logs[end.saturating_sub(room)..end].iter().map(|(t, m)| log_line(t, m)).collect();
-        let right = if self.log_back > 0 { format!("{} newer below · G", self.log_back) } else { format!("{} lines", logs.len()) };
-        let title = if filt.is_empty() { "Logs".to_string() } else { format!("Logs · “{filt}”") };
-        plain(&title, &right, lines, w, h)
-    }
-
-    fn settings_view(&mut self, w: usize, h: usize) -> Vec<Line> {
-        let names = ["Schedule", "Downloads", "Names", "Folders", "App"];
-        let mut tabs = Line::new().add(" ", "");
-        for (i, n) in names.iter().enumerate() {
-            if i == self.tab {
-                tabs = tabs.add(format!(" {n} "), SEL);
-            } else {
-                tabs = tabs.add(format!(" {n} "), DIM);
-            }
-            tabs = tabs.add(" ", "");
-        }
-        let rows = self.setting_rows();
-        self.row = self.row.min(rows.len().saturating_sub(1));
-        let mut body = vec![tabs, Line::new()];
-        if rows.is_empty() {
-            body.push(Line::new().add("  No playlists yet.", DIM));
-        }
-        let iw = w.saturating_sub(4);
-        for (i, r) in rows.iter().enumerate() {
-            let sel = i == self.row;
-            let val_style = match r.value.as_str() {
-                "On" | "●" => GREEN,
-                "Off" | "○" => DIM,
-                _ => "",
-            };
-            let shown = if sel && matches!(r.kind, R::Cycle(..) | R::Workers | R::Every | R::Daily) && r.value != "Off" { format!("‹ {} ›", r.value) } else { r.value.clone() };
-            let label_w = if r.desc.is_empty() { iw.saturating_sub(width(&shown) + 4) } else { (iw / 2).max(12) };
-            let lab = fit(&r.label, label_w);
-            let pad = label_w.saturating_sub(width(&lab));
-            body.push(Line {
-                spans: vec![if sel { sp("▌ ", ACCENT) } else { sp("  ", "") }, sp(lab, if sel { ACCENT } else { BOLD }), sp(" ".repeat(pad + 1), ""), sp(r.desc.clone(), DIM)],
-                right: vec![sp(shown, if sel && val_style.is_empty() { BOLD } else { val_style })],
-            });
-            if self.tab != 2 && self.tab != 3 {
-                body.push(Line::new());
-            }
-        }
-        if self.tab == 2 {
-            body.push(Line::new());
-            body.extend(code_lines(w.saturating_sub(6), 2));
-        }
-        if self.tab == 3 && !rows.is_empty() {
-            body.push(Line::new());
-            body.push(Line::new().add("  ⏎ moves a playlist to another folder; its songs move along.", DIM));
-        }
-        let cfgdir = paths_text();
-        if self.tab == 4 && !cfgdir.is_empty() {
-            body.push(Line::new().add(format!("  Settings are kept in {}", tilde(&cfgdir)), DIM));
-        }
-        plain("Settings", "", body, w, h)
-    }
-
-    fn about_view(&self, w: usize, h: usize) -> Vec<Line> {
-        let mut body = vec![
-            Line::new().add("mp3mkr ", BOLD).add(VERSION, DIM).add("  keeps Apple Music, Spotify and YouTube Music playlists as tagged MP3 files", DIM),
-            Line::new().add(GITHUB, CYAN),
-            Line::new(),
-        ];
-        let keys = [
-            ("a / paste", "add a playlist"),
-            ("s · S", "sync it · sync all"),
-            ("c · C", "check for changes · check all"),
-            ("⏎", "its songs (/ to search)"),
-            ("p", "pause or resume downloads"),
-            ("m", "move it to another folder"),
-            ("o", "open its folder"),
-            ("x", "remove it (keep or delete the songs)"),
-            ("l", "all logs"),
-            (",", "settings"),
-            ("q", "quit"),
-        ];
-        for (k, d) in keys {
-            body.push(Line::new().add(format!("{k:>10}  "), BOLD).add(d, ""));
-        }
-        body.push(Line::new());
-        body.push(Line::new().add(format!("Commands for scripts: {} help", exe_name()), DIM));
-        plain("Help", "", body, w, h)
-    }
-
-    /// A dialog's lines, and where its text cursor is.
-    fn dialog_lines(&self, w: usize) -> (Vec<Line>, Option<(usize, usize)>) {
-        let dw = (w.saturating_sub(4)).clamp(30, 74);
-        let iw = dw - 4;
-        let mut body: Vec<Line> = Vec::new();
-        let mut cur = None;
-        let title;
-        match self.dialog.as_ref().unwrap() {
-            Dialog::Quit => {
-                title = "Quit mp3mkr?".to_string();
-                body.push(Line::new().add("A sync is still running; it stops when you quit.", ""));
-                body.push(Line::new());
-                body.push(Line::new().add(" y ", REV).add(" quit   ", DIM).add(" esc ", REV).add(" keep running", DIM));
-            }
-            Dialog::Remove { name, .. } => {
-                title = format!("Remove {}?", fit(name, iw.saturating_sub(10)));
-                body.push(Line::new().add("mp3mkr stops syncing it.", ""));
-                body.push(Line::new());
-                body.push(Line::new().add(" k ", REV).add(" keep the songs   ", DIM).add(" d ", REV).add(" delete the songs too   ", RED).add(" esc ", REV).add(" cancel", DIM));
-            }
-            Dialog::Folder { id, name, link, folder, own, field, err } => {
-                let adding = id.is_empty();
-                title = if adding { "Add a playlist".to_string() } else { format!("Move {}", fit(name, iw.saturating_sub(6))) };
-                let fieldbox = |label: &str, inp: &Input, active: bool, ph: &str, body: &mut Vec<Line>, cur: &mut Option<(usize, usize)>| {
-                    body.push(Line::new().add(label.to_string(), if active { ACCENT } else { DIM }));
-                    let (t, c) = inp.view(iw.saturating_sub(2));
-                    let shown = if t.is_empty() { ph.to_string() } else { t.clone() };
-                    let style = if t.is_empty() { DIM } else { "" };
-                    body.push(Line::new().add(if active { "› " } else { "  " }, ACCENT).add(shown, style));
-                    if active {
-                        *cur = Some((body.len() - 1, 2 + c));
-                    }
-                    body.push(Line::new());
-                };
-                if adding {
-                    fieldbox("Playlist link", link, *field == 0, "paste an Apple Music, Spotify or YouTube Music link", &mut body, &mut cur);
-                }
-                fieldbox("Save in folder", folder, *field == 1, "", &mut body, &mut cur);
-                let on = if *own { "● On " } else { "○ Off" };
-                body.push(
-                    Line::new()
-                        .add(if *field == 2 { "› " } else { "  " }, ACCENT)
-                        .add("Own folder ", if *field == 2 { ACCENT } else { BOLD })
-                        .add(on, if *own { GREEN } else { DIM })
-                        .add(if *own { "  a folder named like the playlist" } else { "  songs straight into the folder" }, DIM),
-                );
-                body.push(Line::new());
-                if !err.is_empty() {
-                    body.push(Line::new().add(fit(err, iw), RED));
-                    body.push(Line::new());
-                }
-                body.push(Line::new().add(" ⏎ ", REV).add(if adding { " add  " } else { " move  " }, DIM).add(" ↑↓ ", REV).add(" field  ", DIM).add(" tab ", REV).add(" complete folder  ", DIM).add(" esc ", REV).add(" cancel", DIM));
-            }
-            Dialog::Edit { key, label, input, err } => {
-                title = label.clone();
-                let (t, c) = input.view(iw.saturating_sub(2));
-                body.push(Line::new().add("› ", ACCENT).add(t, ""));
-                cur = Some((0, 2 + c));
-                body.push(Line::new());
-                if key == "naming" {
-                    let txt = input.text();
-                    match check_template(&txt) {
-                        Ok(()) => body.push(Line::new().add("→ ", DIM).add(format!("{}.mp3", example_name(&txt)), GREEN)),
-                        Err(e) => body.push(Line::new().add(e, RED)),
-                    }
-                    body.push(Line::new());
-                    body.extend(code_lines(iw, 0));
-                    body.push(Line::new().add("Other text stays as typed; put it in 'quotes' if it looks like a code.", DIM));
-                    body.push(Line::new());
-                }
-                if !err.is_empty() {
-                    body.push(Line::new().add(fit(err, iw), RED));
-                    body.push(Line::new());
-                }
-                body.push(Line::new().add(" ⏎ ", REV).add(" save  ", DIM).add(" esc ", REV).add(" cancel", DIM));
-            }
-        }
-        let n = body.len() + 4;
-        let mut padded = vec![Line::new()];
-        padded.extend(body);
-        padded.push(Line::new());
-        let lines = boxed(&title, "", padded, dw, n);
-        // the box's rows: top edge, blank, body…; the cursor is inside the border
-        let cur = cur.map(|(r, c)| (r + 2, c + 2));
-        (lines, cur)
     }
 }
 
-fn paths_text() -> String {
-    PATHS.get().map(|p| p.cdir.to_string_lossy().into_owned()).unwrap_or_default()
+/// Lets the user pick one playlist (no question when there is only one).
+fn choose(st: &Sty, ps: &[Playlist], what: &str) -> Option<Playlist> {
+    if ps.len() == 1 {
+        return Some(ps[0].clone());
+    }
+    outln!();
+    for (i, p) in ps.iter().enumerate() {
+        outln!("  {}  {}", st.c(ACCENT, &format!("{}", i + 1)), p.name);
+    }
+    let a = ask(&format!("\n{} ", st.b(&format!("Which playlist do you want to {what}? (Enter: back)"))))?;
+    let p = a.parse::<usize>().ok().and_then(|i| i.checked_sub(1)).and_then(|i| ps.get(i)).cloned();
+    if p.is_none() && !a.is_empty() {
+        outln!("{}", st.c(YELLOW, "There is no playlist with that number."));
+    }
+    p
 }
 
-fn log_line(t: &str, m: &str) -> Line {
-    Line::new().add(format!("{t} "), DIM).add(m.to_string(), log_color(m))
+/// Adds a playlist and waits until it has been read.
+fn add_playlist(link: &Link, url: &str, root: &str, flat: bool) -> Result<Playlist, String> {
+    let root = abs(Path::new(root)).to_string_lossy().into_owned();
+    let id = sources::s(&link.post("/api/add", json!({"url": url, "root": root, "flat": flat}))?["id"]);
+    std::thread::sleep(Duration::from_millis(300));
+    let ps = follow(link, std::slice::from_ref(&id), false);
+    let p = ps.into_iter().next().ok_or("mp3mkr has stopped")?;
+    if !p.error.is_empty() {
+        let _ = link.post("/api/remove", json!({"id": p.id, "deleteFiles": false}));
+        return Err(format!("Could not read it: {}", p.error));
+    }
+    Ok(p)
 }
 
-fn progress_line(p: &Playlist, iw: usize, selected: bool, frame: usize) -> Line {
-    let mark = if selected { sp("▌ ", ACCENT) } else { sp("  ", "") };
-    let mut info = Vec::new();
-    if p.todo > 0 {
-        info.push(format!("{}/{}", p.done, p.todo));
-    }
-    if p.speed > 0.0 {
-        info.push(fmt_speed(p.speed));
-    }
-    if p.eta > 0 {
-        info.push(format!("{} left", fmt_left(p.eta)));
-    }
-    let mut info = info.join(" · ");
-    let bar_w = (iw / 3).clamp(10, 40);
-    let mut l = Line { spans: vec![mark], right: vec![] };
-    if p.todo > 0 {
-        let frac = (p.done as f64 / p.todo as f64).clamp(0.0, 1.0);
-        // half steps: ━ full, ╸ half
-        let halves = (frac * bar_w as f64 * 2.0).round() as usize;
-        let (full, half) = (halves / 2, halves % 2);
-        l = l.add("━".repeat(full), CYAN).add("╸".repeat(half), CYAN).add("━".repeat(bar_w - full - half), TRACK);
-        info = format!("{:>3}%  {info}", (frac * 100.0).round() as i64);
+fn default_root() -> String {
+    let snap = live().snap.clone();
+    let r = sources::s(&snap["lastRoot"]);
+    if r.is_empty() {
+        sources::s(&snap["defaultRoot"])
     } else {
-        // not known yet: a light runs along the bar
-        let pos = frame % (bar_w + 6);
-        let (a, b) = (pos.saturating_sub(4).min(bar_w), pos.min(bar_w));
-        l = l.add("━".repeat(a), TRACK).add("━".repeat(b - a), CYAN).add("━".repeat(bar_w - b), TRACK);
+        r
     }
-    l = l.add(format!("  {info}"), "");
-    let room = iw.saturating_sub(bar_w + width(&info) + 6);
-    if room > 8 && !p.progress.is_empty() {
-        l = l.add(format!("  {}", fit(&p.progress, room)), DIM);
-    }
-    l
 }
 
-/// The file name codes, as many to a line as fit.
-fn code_lines(w: usize, indent: usize) -> Vec<Line> {
-    let mut out = Vec::new();
-    let head = format!("{}Codes  ", " ".repeat(indent));
-    let pad = width(&head);
-    let mut l = Line::new().add(head, DIM);
-    let mut used = pad;
-    for c in NAME_CODES.iter() {
-        let piece = format!("{} {}   ", c.code, c.desc);
-        if used + width(&piece) > w && used > pad {
-            out.push(l);
-            l = Line::new().add(" ".repeat(pad), "");
-            used = pad;
-        }
-        used += width(&piece);
-        l = l.add(format!("{} ", c.code), BOLD).add(format!("{}   ", c.desc), DIM);
+fn menu_add(link: &Link, st: &Sty, url: Option<String>) {
+    let url = match url {
+        Some(u) => u,
+        None => match ask(&format!("{} ", st.b("Paste the playlist link:"))) {
+            Some(u) if !u.is_empty() => u,
+            _ => return,
+        },
+    };
+    if !is_link(&url) {
+        outln!("{}", st.c(YELLOW, "That is not an Apple Music, Spotify or YouTube Music playlist link."));
+        return;
     }
-    out.push(l);
-    out
+    let def = default_root();
+    let Some(f) = ask(&format!("{} {} ", st.b("Folder for its songs:"), st.d(&format!("(Enter: {})", tilde(&def))))) else { return };
+    let root = if f.is_empty() { def } else { untilde(&f) };
+    outln!("{}", st.d("Reading the playlist…"));
+    match add_playlist(link, &url, &root, false) {
+        Err(e) => outln!("{}", st.c(RED, &e)),
+        Ok(p) => {
+            let dir = tilde(&p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default());
+            outln!("{} {} ({}, {}) → {}", st.c(GREEN, "✓ Added"), st.b(&p.name), svc(&p), songs_word(p.total), dir);
+            if yes(&format!("Download its {} now?", songs_word(p.total)), true) {
+                run_sync(link, vec![p]);
+            }
+        }
+    }
+}
+
+fn menu_remove(link: &Link, st: &Sty, ps: &[Playlist]) {
+    let Some(p) = choose(st, ps, "remove") else { return };
+    if !yes(&format!("Stop syncing {}?", st.b(&p.name)), false) {
+        return;
+    }
+    let del = yes(&format!("Also delete its {} from the folder?", songs_word(p.synced.max(p.total))), false);
+    match link.post("/api/remove", json!({"id": p.id, "deleteFiles": del})) {
+        Ok(_) => outln!("Removed {}{}", p.name, if del { " and its songs" } else { " (the songs stay)" }),
+        Err(e) => outln!("{}", st.c(RED, &e)),
+    }
+}
+
+const NAMINGS: [&str; 3] = ["t", "ar - t", "n t"];
+
+fn menu_settings(link: &Link, st: &Sty) {
+    loop {
+        let s = snap_settings(&link.state().unwrap_or_default());
+        let on = |b: bool| if b { "on" } else { "off" };
+        let naming = if s.naming.is_empty() { "t".to_string() } else { s.naming.clone() };
+        let rows = [
+            ("Sound quality", if s.quality.is_empty() { "best".to_string() } else { format!("{} kbps", s.quality) }),
+            ("Explicit versions", on(!s.clean).to_string()),
+            ("Delete songs that leave a playlist", on(!s.keep_removed).to_string()),
+            ("File names", format!("{}.mp3", example_name(&naming))),
+        ];
+        outln!("\n  {}", st.b("Settings"));
+        for (i, (k, v)) in rows.iter().enumerate() {
+            outln!("  {}  {:<36}{}", st.c(ACCENT, &format!("{}", i + 1)), k, st.c(CYAN, v));
+        }
+        outln!("  {}  Back", st.c(ACCENT, "0"));
+        let Some(a) = ask(&format!("\n{} ", st.b("Change which one? (Enter: back)"))) else { return };
+        let change = match a.as_str() {
+            "1" => {
+                let q = ["", "320", "192", "128"];
+                let i = q.iter().position(|x| *x == s.quality).unwrap_or(0);
+                json!({"quality": q[(i + 1) % q.len()]})
+            }
+            "2" => json!({"clean": !s.clean}),
+            "3" => json!({"keepRemoved": !s.keep_removed}),
+            "4" => {
+                let i = NAMINGS.iter().position(|x| *x == naming).map(|i| i + 1).unwrap_or(0);
+                json!({"naming": NAMINGS[i % NAMINGS.len()]})
+            }
+            _ => return,
+        };
+        if let Err(e) = link.post("/api/settings", change) {
+            outln!("{}", st.c(RED, &e));
+        }
+    }
 }
 
 fn example_name(tpl: &str) -> String {
@@ -2623,26 +1235,92 @@ fn example_name(tpl: &str) -> String {
     }
 }
 
-struct SRow {
-    label: String,
-    desc: String,
-    value: String,
-    kind: R,
-}
-impl SRow {
-    fn new(label: &str, desc: &str, value: String, kind: R) -> SRow {
-        SRow { label: label.into(), desc: desc.into(), value, kind }
+/// The terminal version: a numbered menu, type a number and it does that.
+fn menu(link: &Link) -> i32 {
+    let st = Sty::stdout();
+    outln!("\n{} {}", st.c(ACCENT, "mp3mkr"), st.d(&format!("{VERSION} · keeps your playlists as MP3 files")));
+    let ps = playlists_now(link);
+    if !ps.is_empty() {
+        // fresh states: a quick look for changes, nothing is downloaded
+        let _ = link.post("/api/check", json!({}));
+        std::thread::sleep(Duration::from_millis(300));
+        let ids: Vec<String> = ps.iter().map(|p| p.id.clone()).collect();
+        follow(link, &ids, false);
     }
+    loop {
+        let ps = playlists_now(link);
+        outln!();
+        if ps.is_empty() {
+            outln!("  No playlists yet. Copy the link of a playlist from Apple Music,");
+            outln!("  Spotify or YouTube Music (Share → Copy link) and paste it here.\n");
+            let Some(a) = ask(&format!("{} ", st.b("Playlist link (Enter: quit):"))) else { break };
+            if a.is_empty() || a == "0" || a == "q" {
+                break;
+            }
+            menu_add(link, &st, Some(a));
+            continue;
+        }
+        overview(&st, &ps);
+        outln!();
+        let mut items = vec![(if ps.len() == 1 { "Sync" } else { "Sync all" }, 's'), ("Add a playlist", 'a')];
+        if ps.len() > 1 {
+            items.push(("Sync one playlist", 'o'));
+        }
+        items.extend([("Show songs", 'l'), ("Remove a playlist", 'r'), ("Settings", 'e')]);
+        for (i, (t, _)) in items.iter().enumerate() {
+            outln!("  {}  {t}", st.c(ACCENT, &format!("{}", i + 1)));
+        }
+        outln!("  {}  Quit", st.c(ACCENT, "0"));
+        let Some(a) = ask(&format!("\n{} ", st.b("Type a number:"))) else { break };
+        if is_link(&a) {
+            menu_add(link, &st, Some(a));
+            continue;
+        }
+        let a = a.to_lowercase();
+        if matches!(a.as_str(), "0" | "q" | "quit" | "exit") {
+            break;
+        }
+        let act = a.parse::<usize>().ok().and_then(|i| i.checked_sub(1)).and_then(|i| items.get(i)).map(|x| x.1);
+        match act {
+            Some('s') => {
+                run_sync(link, ps);
+            }
+            Some('a') => menu_add(link, &st, None),
+            Some('o') => {
+                if let Some(p) = choose(&st, &ps, "sync") {
+                    run_sync(link, vec![p]);
+                }
+            }
+            Some('l') => {
+                if let Some(p) = choose(&st, &ps, "see") {
+                    outln!();
+                    cmd_songs(link, std::slice::from_ref(&p.id));
+                }
+            }
+            Some('r') => menu_remove(link, &st, &ps),
+            Some('e') => menu_settings(link, &st),
+            _ if a.is_empty() => {}
+            _ => outln!("{}", st.c(YELLOW, "Type one of the numbers, or paste a playlist link.")),
+        }
+    }
+    0
 }
-enum R {
-    Toggle(&'static str, bool), // key, shown inverted
-    Cycle(&'static str, Vec<Value>),
-    Workers,
-    Every,
-    Daily,
-    Preset(String),
-    Own,
-    Folder(String),
+
+/// The short form of a log line while syncing: only songs added, removed or failed.
+fn short_log(m: &str) -> Option<String> {
+    if let Some(x) = m.strip_prefix("  + ") {
+        return Some(format!("+ {}", x.split(" → ").next().unwrap_or(x)));
+    }
+    if let Some(x) = m.strip_prefix("  ↻ ") {
+        return Some(format!("↻ {} (a better version)", x.split(": a better").next().unwrap_or(x)));
+    }
+    if m.starts_with("  − ") || m.starts_with("  ✗ ") {
+        return Some(m.trim_start().to_string());
+    }
+    if !m.starts_with(' ') && (m.contains("failed:") || m.contains("could not") || m.contains("error")) && !m.starts_with("Finished") {
+        return Some(m.to_string());
+    }
+    None
 }
 
 #[cfg(test)]
@@ -2654,35 +1332,13 @@ mod tests {
         assert_eq!(fit("hello", 10), "hello");
         assert_eq!(fit("hello world", 6), "hello…");
         assert_eq!(width(&fit("日本語のタイトル", 7)), 7);
-        let p = fit_path("/home/me/Music/Top Songs", 24);
-        assert!(width(&p) <= 24, "{p}");
-        assert!(p.ends_with("Top Songs"), "{p}");
     }
 
     #[test]
-    fn lines_fit_the_width() {
-        let l = Line::new().add("a long playlist name that goes on", BOLD).r("✓ Up to date", GREEN);
-        let mut s = String::new();
-        render_line(&mut s, &l, 30);
-        assert_eq!(visible_width(&s), 30);
-        let b = boxed("Playlists", "1 of 2", vec![l], 40, 3);
-        for x in &b {
-            let mut s = String::new();
-            render_line(&mut s, x, 40);
-            assert_eq!(visible_width(&s), 40, "{s:?}");
-        }
-    }
-
-    #[test]
-    fn input_edits() {
-        let mut i = Input::with("abc");
-        i.key(&KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
-        i.key(&KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE));
-        assert_eq!(i.text(), "abXc");
-        i.key(&KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        assert_eq!(i.text(), "c");
-        let (v, c) = Input::with("0123456789").view(5);
-        assert!(width(&v) <= 5 && c <= 5);
+    fn short_logs() {
+        assert_eq!(short_log("  + Queen - Bohemian Rhapsody → Bohemian Rhapsody.mp3 (cover, 8 MB)").as_deref(), Some("+ Queen - Bohemian Rhapsody"));
+        assert_eq!(short_log("  found a - b (3:00) → YouTube song"), None);
+        assert_eq!(short_log("  − Old Song").as_deref(), Some("− Old Song"));
     }
 
     #[test]

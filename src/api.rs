@@ -335,3 +335,78 @@ fn list_dir(p: &str) -> Result<Value, String> {
         "sep": std::path::MAIN_SEPARATOR.to_string(),
     }))
 }
+
+/// The cover inside one of a playlist's songs, for the song list.
+pub fn art(id: &str, file: &str) -> Option<(String, Vec<u8>)> {
+    let dir = cfg().playlists.iter().find(|p| p.id == id).and_then(|p| p.folder())?;
+    // only files mp3mkr made for this playlist
+    if !sync::load_manifest(&dir).tracks.values().any(|e| e.file == file) {
+        return None;
+    }
+    embedded_cover(&dir.join(file))
+}
+
+/// Reads the picture (APIC frame) of an MP3 file's ID3v2 tag.
+pub fn embedded_cover(path: &Path) -> Option<(String, Vec<u8>)> {
+    use std::io::Read;
+    let syncsafe = |b: &[u8]| b.iter().fold(0usize, |a, &x| (a << 7) | (x & 0x7f) as usize);
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = [0u8; 10];
+    f.read_exact(&mut h).ok()?;
+    if &h[..3] != b"ID3" || !(2..=4).contains(&h[3]) || h[3] == 2 {
+        return None;
+    }
+    let ver = h[3];
+    let size = syncsafe(&h[6..10]);
+    if size > 32 << 20 {
+        return None;
+    }
+    let mut tag = vec![0; size];
+    f.read_exact(&mut tag).ok()?;
+    let mut i = 0;
+    while i + 10 <= tag.len() && tag[i] != 0 {
+        let sz = if ver == 4 { syncsafe(&tag[i + 4..i + 8]) } else { u32::from_be_bytes(tag[i + 4..i + 8].try_into().ok()?) as usize };
+        let (start, end) = (i + 10, i + 10 + sz);
+        if end > tag.len() {
+            return None;
+        }
+        if &tag[i..i + 4] == b"APIC" {
+            let b = &tag[start..end];
+            let enc = *b.first()?;
+            let mime_end = 1 + b[1..].iter().position(|&c| c == 0)?;
+            let mime = String::from_utf8_lossy(&b[1..mime_end]).to_string();
+            let mut j = mime_end + 2; // the end of the type, then the picture kind
+            if enc == 1 || enc == 2 {
+                while j + 1 < b.len() && (b[j] != 0 || b[j + 1] != 0) {
+                    j += 2;
+                }
+                j += 2;
+            } else {
+                while j < b.len() && b[j] != 0 {
+                    j += 1;
+                }
+                j += 1;
+            }
+            let mime = if mime.contains('/') { mime } else { "image/jpeg".into() };
+            return (j < b.len()).then(|| (mime, b[j..].to_vec()));
+        }
+        i = end;
+    }
+    None
+}
+
+/// The songs saved last (newest first), for the pictures at the top of the page.
+pub fn recent(n: usize) -> Value {
+    let ps: Vec<(String, std::path::PathBuf)> = cfg().playlists.iter().filter_map(|p| p.folder().map(|f| (p.id.clone(), f))).collect();
+    let mut all = Vec::new();
+    for (id, dir) in ps {
+        for e in sync::load_manifest(&dir).tracks.values() {
+            if let Ok(t) = std::fs::metadata(dir.join(&e.file)).and_then(|m| m.modified()) {
+                all.push((t, json!({"id": id, "file": e.file, "title": e.title, "artist": e.artist})));
+            }
+        }
+    }
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut seen = std::collections::HashSet::new();
+    Value::Array(all.into_iter().filter(|(_, v)| seen.insert(format!("{}|{}", v["artist"], v["title"]))).take(n).map(|x| x.1).collect())
+}
