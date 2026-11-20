@@ -104,7 +104,7 @@ header{display:flex;align-items:center;gap:8px;margin-bottom:22px;position:relat
 .gh{display:block;text-align:center;font:13px "Geist Mono",ui-monospace,monospace;color:var(--text);text-decoration:underline;text-underline-offset:3px;word-break:break-all}
 .ver{font-weight:500;color:var(--mute);font-size:13px;margin-left:4px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.02em}
-.logo{width:28px;height:28px;border-radius:9px;background:var(--accent);color:var(--accent-text);display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
+.logo{width:28px;height:28px;border-radius:9px;background:linear-gradient(140deg,var(--accent),var(--accent2,#2ed3c6));color:#fff;display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
 .logo i{width:3px;height:12px;border-radius:2px;background:currentColor;clip-path:inset(50% 0 0 0 round 9px)}
 .logo i:nth-child(2){clip-path:inset(0 0 0 0 round 9px)} .logo i:nth-child(3){clip-path:inset(30% 0 0 0 round 9px)}
 body.busy .logo i{animation:eq 1s ease-in-out infinite}
@@ -114,14 +114,24 @@ header .grow{flex:1}
 /* hero */
 .hero{position:relative;border-radius:26px;overflow:hidden;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 40px rgba(20,20,40,.06);min-height:176px;display:flex;align-items:center}
 :root[data-theme=dark] .hero{box-shadow:inset 0 0 0 1px var(--line)}
+.hero .backdrop{position:absolute;inset:-40px;background:center/cover;filter:blur(40px) saturate(1.4);opacity:0;transform:scale(1.15);transition:opacity 1s,background-image .6s}
+.hero .backdrop.on{opacity:.45}
+.hero .backdrop.tint{inset:0;filter:none;transform:none}
+.hero .backdrop.tint.on{opacity:1}
+:root[data-theme=dark] .hero .backdrop.on{opacity:.35}
+:root[data-theme=dark] .hero .backdrop.tint.on{opacity:.75}
+.hero.tinted .veil{display:none}
+.hero .veil{position:absolute;inset:0;background:linear-gradient(90deg,var(--surface) 15%,color-mix(in srgb,var(--surface) 40%,transparent))}
 .hero .in{position:relative;display:flex;gap:24px;align-items:center;padding:28px 30px;width:100%}
 .hero .art{width:128px;height:128px;border-radius:14px;flex:none;background:var(--sunken) center/cover;box-shadow:0 10px 30px rgba(0,0,0,.18);position:relative;transition:transform .6s var(--spring)}
 /* the download sign: an arrow that keeps dropping into a tray */
-.dl{position:relative;display:inline-block;flex:none;width:20px;height:20px;border-radius:6.5px;color:var(--accent);overflow:hidden;vertical-align:-5px}
-.dl svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.dl{position:relative;display:inline-block;flex:none;width:20px;height:20px;border-radius:6.5px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--accent-text);overflow:hidden;vertical-align:-4px}
+.dl svg{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .dl .arr{animation:drop 1.3s cubic-bezier(.5,0,.3,1) infinite}
 @keyframes drop{0%{transform:translateY(-120%);opacity:0}25%{opacity:1}60%,72%{transform:none;opacity:1}100%{transform:translateY(30%);opacity:0}}
-.paused .dl .arr,body.paused .logo i{animation-play-state:paused!important}
+.hero.syncing:not(.paused) #heroBg{animation:drift 9s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(-4%,3%) scale(1.12)}}
+.paused .dl .arr,body.paused .logo i,.paused .bar i,.paused .bar i::after{animation-play-state:paused!important}
 .hero.paused .bar i{opacity:.45}
 .hero .body{flex:1;min-width:0}
 .hero .kicker{font-size:13px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:8px}
@@ -134,10 +144,16 @@ header .grow{flex:1}
 .stats span{display:flex;flex-direction:column;width:96px;flex:none}
 .stats b{font-weight:650;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stats small{font-size:12px;color:var(--mute);font-weight:500}
-.hero .bar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);margin-top:14px;position:relative;overflow:hidden;opacity:0;transition:opacity .4s}
+.hero .bar{height:10px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);margin-top:16px;position:relative;opacity:0;transition:opacity .4s}
 .hero.syncing .bar{opacity:1}
 .hero:not(.syncing) .bar,.hero:not(.syncing) .now:empty{display:none}
-.hero .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent);transition:width .8s var(--ease)}
+.hero .bar i{display:block;height:100%;width:0;border-radius:99px;position:relative;transition:width .8s var(--ease);background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--accent-text) 22%,transparent) 0 7px,transparent 7px 14px),linear-gradient(90deg,var(--accent),var(--accent2));background-size:19.8px 100%,100% 100%;animation:stripes .7s linear infinite;box-shadow:0 2px 12px rgb(var(--tint)/.35)}
+.hero .bar i::after{content:"";position:absolute;right:-3px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--accent2);border:3px solid var(--surface);box-sizing:border-box;box-shadow:0 0 0 0 color-mix(in srgb,var(--accent2) 55%,transparent);animation:tip 1.6s ease-out infinite}
+@keyframes stripes{to{background-position:19.8px 0,0 0}}
+@keyframes tip{to{box-shadow:0 0 0 10px transparent}}
+.hero .bar .fly{position:absolute;bottom:4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--ok);color:var(--ok-text);display:grid;place-items:center;pointer-events:none;animation:fly 1.5s var(--ease) forwards}
+.hero .bar .fly svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@keyframes fly{0%{transform:translateY(8px) scale(.3);opacity:0}20%{transform:translateY(-6px) scale(1.1);opacity:1}100%{transform:translate(var(--dx,0px),-48px) scale(.8);opacity:0}}
 .hero .cta{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
 .hero .cta:empty{display:none}
 .hero .big{font-size:40px;font-weight:750;letter-spacing:0;font-variant-numeric:tabular-nums;line-height:1;flex:none;text-align:right;padding-right:6px;white-space:nowrap}
@@ -150,7 +166,13 @@ header .grow{flex:1}
 .hero.syncing .pics a{width:60px;height:60px;margin-left:-22px}
 .hero.syncing .pics a:first-child{margin-left:0}
 @media (max-width:900px){.hero .pics a:nth-child(n+4){display:none}}
-@media (max-width:620px){.hero .pics{display:none}}
+@media (max-width:620px){
+  .hero .pics{order:-1;padding:0 0 2px 4px}
+  .hero .pics a{width:58px;height:58px;margin-left:-20px;border-radius:11px}
+  .hero.syncing .pics a{width:46px;height:46px;margin-left:-16px}
+  .hero .pics a:nth-child(n+5){display:none}
+  .hero .pics a:first-child{margin-left:0}
+}
 .hero .big small{display:block;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--text2);margin-top:6px}
 
 /* one playlist: the hero is the playlist */
@@ -205,9 +227,9 @@ body.solo .hero h1{font-size:30px}
 }
 .card.syncing .play{opacity:1;background:rgba(0,0,0,.45)}
 .card.syncing .play button{display:none}
-.card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:16px;display:none;background:var(--surface);color:var(--accent);box-shadow:0 4px 16px rgba(0,0,0,.25)}
-.card .eqbig svg{inset:15px;width:30px;height:30px;stroke-width:2.2}
-.card.syncing .eqbig{display:block}
+.card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:18px;display:none;box-shadow:0 10px 30px rgb(var(--tint)/.45)}
+.card .eqbig svg{inset:14px;width:32px;height:32px;stroke-width:2.4}
+.card.syncing .eqbig{display:block;animation:popin .5s var(--spring)}
 .card .ring{position:absolute;right:10px;bottom:10px;width:34px;height:34px;opacity:0;transition:opacity .3s}
 .card.syncing .ring{opacity:1}
 .card .ring circle{fill:none;stroke-width:3.5}
@@ -296,7 +318,7 @@ dialog.closing::backdrop{animation:fadeout .18s forwards}
 @keyframes dlgOut{to{opacity:0;transform:scale(.97)}}
 @keyframes fadeout{to{opacity:0}}
 @keyframes dlgIn{from{opacity:0;transform:translateY(10px) scale(.96)}}
-dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog::backdrop{background:rgba(10,10,20,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 :root:not([data-theme=dark]) dialog{border-color:transparent}
 dialog h3{font-size:19px;font-weight:720;letter-spacing:-.03em;margin-bottom:6px}
 dialog p{color:var(--text2);font-size:13px;margin-bottom:18px}
@@ -333,7 +355,10 @@ dialog .row .grow{margin-right:auto}
   .hero .in{flex-direction:column;align-items:flex-start;gap:16px}
   .hero .art,body.solo .hero .art{width:112px;height:112px}
   body.solo .hero h1{font-size:24px}
-  .hero .big{display:none}
+  .hero .big{position:absolute;top:24px;right:24px;font-size:28px;padding:0}
+  .hero .big small{margin-top:4px;font-size:11px}
+  .hero.syncing .pics{display:none}
+  .hero .bar{margin-top:20px}
   .hero h1{font-size:22px;white-space:normal}
   .grid{grid-template-columns:repeat(2,1fr);gap:18px 14px}
   /* the song list is a sheet that slides up from the bottom */
@@ -355,9 +380,6 @@ dialog .row .grow{margin-right:auto}
   .card:active .cv{transform:scale(.97);transition-duration:.15s}
 }
 body.locked{overflow:hidden}
-@media (prefers-reduced-motion: reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
 /* menu */
 .menu-wrap{position:relative}
 .menu{position:absolute;right:0;top:44px;z-index:15;min-width:236px;padding:6px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--lift);opacity:0;transform:translateY(-6px) scale(.97);transform-origin:top right;pointer-events:none;transition:opacity .18s,transform .3s var(--ease)}
@@ -385,7 +407,7 @@ body.locked{overflow:hidden}
 .palprev .btn{pointer-events:none}
 .palprev .sw{pointer-events:none}
 .palprev .bar{flex:1;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);overflow:hidden}
-.palprev .bar i{display:block;width:62%;height:100%;border-radius:99px;background:var(--accent)}
+.palprev .bar i{display:block;width:62%;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
 .colrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .colrow label{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--sunken);cursor:pointer}
 .colrow input{width:34px;height:34px;border:0;padding:0;border-radius:99px;background:none;cursor:pointer;flex:none}
@@ -522,7 +544,8 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   </header>
 
   <section class="hero rise" style="--d:1" id="hero">
-        <div class="in">
+    <div class="backdrop" id="heroBg"></div><div class="backdrop" id="heroBg2"></div><div class="veil"></div>
+    <div class="in">
       <div class="art" id="heroArt"><div class="eq"><i></i><i></i><i></i></div><div class="done-flash"><svg><use href="#i-check"/></svg></div></div>
       <div class="body">
         <div class="kicker" id="heroKicker"></div>
@@ -696,7 +719,7 @@ function fmtDur(s){ s = Math.round(s); if(s < 60) return s + 's'; const m = Math
 const clock = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const mmss = s => s ? Math.floor(s/60) + ':' + String(s%60).padStart(2, '0') : '';
 const STILL = document.documentElement.classList.contains('still');
-const calm = () => STILL || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = () => STILL;
 // FLIP: let elements glide to their new place after the DOM changes
 function flip(box, mutate){
   if(calm()){ mutate(); return; }
@@ -723,6 +746,13 @@ document.querySelectorAll('dialog').forEach(d => {
   d.addEventListener('pointerdown', e => { downOut = e.target === d && outside(e); });
   d.addEventListener('click', e => { if(downOut && e.target === d && outside(e)) closeDlg(d); downOut = false; });
 });
+// two backdrop layers so a new cover fades in over the old one
+// the top card: a soft wash of the palette's two colours
+function heroBackdrop(){
+  if(heroBackdrop.done) return; heroBackdrop.done = true;
+  const l = $('#heroBg'); l.classList.add('tint', 'on'); $('#hero').classList.add('tinted');
+  l.style.backgroundImage = 'radial-gradient(85% 150% at 100% 0%, rgb(var(--tint) / .34), transparent 62%), radial-gradient(60% 120% at 72% 115%, color-mix(in srgb, var(--accent2) 22%, transparent), transparent 62%)';
+}
 function loadBg(el, url){
   if(el._src === url) return; el._src = url; el.classList.remove('loaded', 'on');
   if(!url){ el.style.backgroundImage = ''; return; }
@@ -814,6 +844,7 @@ function renderHero(ps){
   const songsBtn = `<button class="btn" data-hero="songs">${icon('note')}Songs</button>`;
   hero.classList.toggle('syncing', syncing.length > 0);
   hero.classList.toggle('paused', syncing.length > 0 && !!S.paused);
+  heroBackdrop(focus && focus.cover);
   const art = $('#heroArt');
   if(art._src !== (focus && focus.cover)){ const first = art._src === undefined; art._src = focus && focus.cover; art.style.backgroundImage = art._src ? `url("${art._src}")` : ''; if(!first) fadeIn(art, 450); }
   art.classList.toggle('click', !!focus); art.dataset.id = focus ? focus.id : '';
@@ -867,6 +898,16 @@ function renderHero(ps){
   set($('#heroKicker'), kicker); set($('#heroTitle'), title); set($('#heroSub'), sub); set($('#heroCta'), cta); set($('#heroBig'), big);
   setText($('#heroNow'), now);
   $('#heroBar').style.width = pct + '%';
+  const sp = syncing[0], key = sp ? sp.id + ':' + sp.phase : '';
+  if(sp && hero._fk === key && sp.done > hero._fd && !S.paused && !calm() && !document.hidden){
+    for(let k = 0; k < Math.min(3, sp.done - hero._fd); k++) setTimeout(() => {
+      const f = document.createElement('span'); f.className = 'fly';
+      f.style.left = pct + '%'; f.style.setProperty('--dx', (Math.random() * 28 - 14).toFixed(0) + 'px');
+      f.innerHTML = sp.phase === 'Finding songs' ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+      $('#heroBar').parentNode.appendChild(f); setTimeout(() => f.remove(), 1600);
+    }, k * 180);
+  }
+  hero._fk = key; hero._fd = sp ? sp.done : 0;
   return {n, outPs, syncing};
 }
 
@@ -921,7 +962,8 @@ function setFavicon(alert, force){
   if(favState === alert && !force) return; favState = alert;
   const cs = getComputedStyle(document.documentElement);
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-  x.fillStyle = cs.getPropertyValue('--accent').trim() || '#0a7cff'; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
+  const g = x.createLinearGradient(4, 4, 60, 60); g.addColorStop(0, cs.getPropertyValue('--accent').trim() || '#0a7cff'); g.addColorStop(1, cs.getPropertyValue('--accent2').trim() || '#2ed3c6');
+  x.fillStyle = g; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
   x.fillStyle = '#fff';
   [[18, 22], [29, 34], [40, 26]].forEach(([xx, h]) => { x.beginPath(); x.roundRect(xx, 46 - h, 7, h, 3.5); x.fill(); });
   if(alert){ x.fillStyle = cs.getPropertyValue('--accent2').trim() || '#ff5fa2'; x.beginPath(); x.arc(52, 12, 11, 0, 7); x.fill(); }
