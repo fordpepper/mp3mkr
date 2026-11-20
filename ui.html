@@ -124,11 +124,14 @@ header .grow{flex:1}
 .hero .veil{position:absolute;inset:0;background:linear-gradient(90deg,var(--surface) 15%,color-mix(in srgb,var(--surface) 40%,transparent))}
 .hero .in{position:relative;display:flex;gap:24px;align-items:center;padding:28px 30px;width:100%}
 .hero .art{width:128px;height:128px;border-radius:14px;flex:none;background:var(--sunken) center/cover;box-shadow:0 10px 30px rgba(0,0,0,.18);position:relative;transition:transform .6s var(--spring)}
-.hero .art .eq{position:absolute;right:10px;bottom:10px;display:flex;gap:2.5px;align-items:flex-end;justify-content:center;width:28px;height:28px;padding-bottom:7px;border-radius:8px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:0;transition:opacity .3s}
-.hero .art .eq i{width:3px;height:13px;background:#121214;border-radius:2px;animation:eq 1s ease-in-out infinite}
-.hero .art .eq i:nth-child(2){animation-delay:-.3s}.hero .art .eq i:nth-child(3){animation-delay:-.6s}
-.hero.syncing .art .eq{opacity:1}
-.paused .eq i,.paused .eqbig i,body.paused .logo i,.paused .bar i::after{animation-play-state:paused!important}
+/* the download sign: an arrow that keeps dropping into a tray */
+.dl{position:relative;display:inline-block;flex:none;width:20px;height:20px;border-radius:6.5px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--accent-text);overflow:hidden;vertical-align:-4px}
+.dl svg{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.dl .arr{animation:drop 1.3s cubic-bezier(.5,0,.3,1) infinite}
+@keyframes drop{0%{transform:translateY(-120%);opacity:0}25%{opacity:1}60%,72%{transform:none;opacity:1}100%{transform:translateY(30%);opacity:0}}
+.hero.syncing:not(.paused) #heroBg{animation:drift 9s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(-4%,3%) scale(1.12)}}
+.paused .dl .arr,body.paused .logo i,.paused .bar i,.paused .bar i::after{animation-play-state:paused!important}
 .hero.paused .bar i{opacity:.45}
 .hero .body{flex:1;min-width:0}
 .hero .kicker{font-size:13px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:8px}
@@ -141,12 +144,16 @@ header .grow{flex:1}
 .stats span{display:flex;flex-direction:column;width:96px;flex:none}
 .stats b{font-weight:650;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stats small{font-size:12px;color:var(--mute);font-weight:500}
-.hero .bar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);margin-top:14px;overflow:hidden;opacity:0;transition:opacity .4s}
+.hero .bar{height:10px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);margin-top:16px;position:relative;opacity:0;transition:opacity .4s}
 .hero.syncing .bar{opacity:1}
 .hero:not(.syncing) .bar,.hero:not(.syncing) .now:empty{display:none}
-.hero .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent);transition:width .8s var(--ease);position:relative;overflow:hidden}
-.hero .bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:sheen 1.5s linear infinite}
-@keyframes sheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.hero .bar i{display:block;height:100%;width:0;border-radius:99px;position:relative;transition:width .8s var(--ease);background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--accent-text) 22%,transparent) 0 7px,transparent 7px 14px),linear-gradient(90deg,var(--accent),var(--accent2));background-size:19.8px 100%,100% 100%;animation:stripes .7s linear infinite;box-shadow:0 2px 12px rgb(var(--tint)/.35)}
+.hero .bar i::after{content:"";position:absolute;right:-3px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--accent2);border:3px solid var(--surface);box-sizing:border-box;box-shadow:0 0 0 0 color-mix(in srgb,var(--accent2) 55%,transparent);animation:tip 1.6s ease-out infinite}
+@keyframes stripes{to{background-position:19.8px 0,0 0}}
+@keyframes tip{to{box-shadow:0 0 0 10px transparent}}
+.hero .bar .fly{position:absolute;bottom:4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--ok);color:var(--ok-text);display:grid;place-items:center;pointer-events:none;animation:fly 1.5s var(--ease) forwards}
+.hero .bar .fly svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@keyframes fly{0%{transform:translateY(8px) scale(.3);opacity:0}20%{transform:translateY(-6px) scale(1.1);opacity:1}100%{transform:translate(var(--dx,0px),-48px) scale(.8);opacity:0}}
 .hero .cta{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
 .hero .cta:empty{display:none}
 .hero .big{font-size:40px;font-weight:750;letter-spacing:0;font-variant-numeric:tabular-nums;line-height:1;flex:none;text-align:right;padding-right:6px;white-space:nowrap}
@@ -214,15 +221,14 @@ body.solo .hero h1{font-size:30px}
 }
 .card.syncing .play{opacity:1;background:rgba(0,0,0,.45)}
 .card.syncing .play button{display:none}
-.card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:17px;background:#fff;display:none;align-items:flex-end;justify-content:center;gap:5px;padding-bottom:15px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.card.syncing .eqbig{display:flex}
-.card .eqbig i{width:7px;height:28px;border-radius:3.5px;background:#121214;animation:eq 1s ease-in-out infinite}
-.card .eqbig i:nth-child(2){animation-delay:-.35s}.card .eqbig i:nth-child(3){animation-delay:-.7s}
+.card .eqbig{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:18px;display:none;box-shadow:0 10px 30px rgb(var(--tint)/.45)}
+.card .eqbig svg{inset:14px;width:32px;height:32px;stroke-width:2.4}
+.card.syncing .eqbig{display:block;animation:popin .5s var(--spring)}
 .card .ring{position:absolute;right:10px;bottom:10px;width:34px;height:34px;opacity:0;transition:opacity .3s}
 .card.syncing .ring{opacity:1}
 .card .ring circle{fill:none;stroke-width:3.5}
 .card .ring .bg{stroke:rgba(255,255,255,.3)}
-.card .ring .fg{stroke:#fff;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .8s var(--ease)}
+.card .ring .fg{stroke:var(--accent2);stroke-linecap:round;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .8s var(--ease)}
 .done-flash{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;background:rgba(0,0,0,.16);opacity:0;pointer-events:none}
 .done-flash svg{width:46px;height:46px;padding:12px;border-radius:50%;background:var(--ok);color:var(--ok-text);stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30;box-shadow:0 6px 18px rgba(0,0,0,.18);box-sizing:border-box}
 .celebrate .done-flash{animation:flash 1.9s var(--ease) forwards}
@@ -406,7 +412,8 @@ body.locked{overflow:hidden}
 .colrow small{display:block;color:var(--mute);font:11.5px "Geist Mono",ui-monospace,monospace;text-transform:uppercase}
 @media (max-width:420px){.colrow{grid-template-columns:1fr}}
 /* settings */
-#setDlg{width:min(520px,calc(100vw - 32px));padding:22px 22px 18px;max-height:min(760px,calc(100dvh - 32px));display:flex;flex-direction:column}
+#setDlg{width:min(520px,calc(100vw - 32px));padding:22px 22px 18px;max-height:min(760px,calc(100dvh - 32px));flex-direction:column}
+#setDlg[open]{display:flex}
 #setDlg .panes{overflow:auto;margin:0 -6px;padding:0 6px 4px;flex:1;min-height:0}
 #setDlg h3{margin-bottom:14px}
 .tabs{margin:0 0 6px}
@@ -684,6 +691,7 @@ const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const changes = p => (p.added||0) + (p.removed||0);
 const sep = '<span class="sep">·</span>';
 const LD = '<span class="ld"><i></i><i></i><i></i></span>';
+const DL = '<span class="dl"><svg viewBox="0 0 24 24"><path d="M5 20h14"/><g class="arr"><path d="M12 3v11"/><path d="M7 10l5 5 5-5"/></g></svg></span>';
 function set(el, html){ if(el._h !== html){ el._h = html; el.innerHTML = html; } }
 function setText(el, t, anim){ if(el._t !== t){ el._t = t; el.textContent = t; if(anim){ el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); } } }
 
@@ -784,7 +792,7 @@ function makeCard(p, i){
   el.innerHTML = `<div class="cv">
       <div class="placeholder">${icon('note')}</div><div class="img"></div>
       <div class="play"><button data-act="sync" title="Sync">${icon('sync')}</button></div>
-      <div class="eqbig"><i></i><i></i><i></i></div>
+      <span class="dl eqbig"><svg viewBox="0 0 24 24"><path d="M5 20h14"/><g class="arr"><path d="M12 3v11"/><path d="M7 10l5 5 5-5"/></g></svg></span>
       <svg class="ring" viewBox="0 0 34 34"><circle class="bg" cx="17" cy="17" r="${R}"/><circle class="fg" cx="17" cy="17" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC}"/></svg>
       <div class="badge"></div>
       <div class="done-flash">${icon('check')}</div>
@@ -839,7 +847,7 @@ function renderHero(ps){
   if(syncing.length){
     const p = syncing[0];
     const step = STEPS[p.phase];
-    kicker = S.paused ? '<i class="dot"></i>Paused' : LD + (step ? `Step ${step[0]} of 3 · ${step[1]}` : esc(p.phase || 'Starting'));
+    kicker = S.paused ? '<i class="dot"></i>Paused' : DL + (step ? `Step ${step[0]} of 3 · ${step[1]}` : esc(p.phase || 'Starting'));
     cta = S.paused ? `<button class="btn solid" data-hero="resume">${icon('play')}Resume</button>` : `<button class="btn" data-hero="pause">${icon('pause')}Pause</button>`;
     title = esc(p.name);
     const cell = (v, l) => `<span><b>${esc(v)}</b><small>${l}</small></span>`;
@@ -884,6 +892,16 @@ function renderHero(ps){
   set($('#heroKicker'), kicker); set($('#heroTitle'), title); set($('#heroSub'), sub); set($('#heroCta'), cta); set($('#heroBig'), big);
   setText($('#heroNow'), now);
   $('#heroBar').style.width = pct + '%';
+  const sp = syncing[0], key = sp ? sp.id + ':' + sp.phase : '';
+  if(sp && hero._fk === key && sp.done > hero._fd && !S.paused && !calm() && !document.hidden){
+    for(let k = 0; k < Math.min(3, sp.done - hero._fd); k++) setTimeout(() => {
+      const f = document.createElement('span'); f.className = 'fly';
+      f.style.left = pct + '%'; f.style.setProperty('--dx', (Math.random() * 28 - 14).toFixed(0) + 'px');
+      f.innerHTML = sp.phase === 'Finding songs' ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+      $('#heroBar').parentNode.appendChild(f); setTimeout(() => f.remove(), 1600);
+    }, k * 180);
+  }
+  hero._fk = key; hero._fd = sp ? sp.done : 0;
   return {n, outPs, syncing};
 }
 
