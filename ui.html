@@ -11,6 +11,26 @@
   const m = matchMedia('(prefers-color-scheme: dark)');
   window.applyTheme = c => { if(c !== undefined) window.themeChoice = c; const c2 = window.themeChoice || ''; document.documentElement.dataset.theme = c2 || (m.matches ? 'dark' : 'light');
     try{ window.mp3mkrApp && mp3mkrApp.setTheme(document.documentElement.dataset.theme === 'dark'); }catch(e){} };
+  // palettes: a main colour (a) and a second one (b); the page's colours come from them
+  const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (c, d, k) => c.map((v, i) => Math.round(v + (d[i] - v) * k));
+  const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const css = c => `rgb(${c.join(' ')})`;
+  window.applyPalette = p => {
+    if(p) window.paletteObj = p; p = window.paletteObj; if(!p || !/^#[0-9a-f]{6}$/i.test(p.a || '')) return;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    let a = hx(p.a), b = /^#[0-9a-f]{6}$/i.test(p.b || '') ? hx(p.b) : a;
+    // readable on the background: lighter in dark mode, darker in light mode
+    for(let i = 0; dark && lum(a) < .22 && i < 12; i++) a = mix(a, [255, 255, 255], .18);
+    for(let i = 0; !dark && lum(a) > .3 && i < 12; i++) a = mix(a, [0, 0, 0], .14);
+    const st = document.documentElement.style, base = dark ? [11, 11, 13] : [247, 247, 249];
+    st.setProperty('--accent', css(a)); st.setProperty('--accent2', css(b)); st.setProperty('--tint', a.join(' '));
+    st.setProperty('--accent-text', lum(a) > .4 ? '#0c0b14' : '#fff');
+    st.setProperty('--accent-soft', `rgb(${a.join(' ')} / ${dark ? .17 : .12})`);
+    st.setProperty('--bg', css(mix(base, a, dark ? .045 : .035)));
+  };
+  try{ window.paletteObj = JSON.parse(localStorage.getItem('mp3mkr-palette') || 'null'); }catch(e){}
+  const at = window.applyTheme; window.applyTheme = c => { at(c); applyPalette(); };
   window.themeChoice = t; applyTheme(); m.addEventListener('change', () => { applyTheme(); window.onThemeChange && onThemeChange(); });
 })();
 </script>
@@ -18,9 +38,9 @@
 @font-face{font-family:Geist;src:url(/fonts/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url(/fonts/geist-mono.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{
-  --bg:#f6f6f7; --surface:#fff; --sunken:#efeff1; --line:#e6e6e9; --line2:#d6d6db;
+  --bg:#f7f7f9; --surface:#fff; --sunken:#f0f0f3; --line:#ebebef; --line2:#dadae0;
   --text:#121214; --text2:#55555e; --mute:#9d9da6;
-  --accent:#121214; --accent-text:#fff;
+  --accent:#5b4ff5; --accent-text:#fff; --accent-soft:rgba(91,79,245,.12); --tint:91 79 245;
   --warn:#e08a00; --warn-soft:rgba(224,138,0,.14); --ok:#18a957; --ok-soft:rgba(24,169,87,.13); --bad:#e03b3b; --bad-soft:rgba(224,59,59,.1);
   --ring:rgba(0,0,0,.07); --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.06); --lift:0 2px 4px rgba(0,0,0,.06),0 18px 40px rgba(0,0,0,.12);
   --r:16px; --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.5,.64,1);
@@ -28,9 +48,9 @@
 :root{color-scheme:light}
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#09090a; --surface:#131315; --sunken:#1b1b1e; --line:#222226; --line2:#2f2f34;
+  --bg:#0b0b0d; --surface:#141417; --sunken:#1c1c20; --line:#232328; --line2:#303037;
   --text:#f3f3f4; --text2:#a2a2ab; --mute:#5f5f68;
-  --accent:#f3f3f4; --accent-text:#09090a;
+  --accent:#8f87ff; --accent-text:#0c0b14; --accent-soft:rgba(143,135,255,.16); --tint:143 135 255;
   --warn:#f5a524; --warn-soft:rgba(245,165,36,.15); --ok:#2bd46f; --ok-soft:rgba(43,212,111,.13); --bad:#ff6b6b; --bad-soft:rgba(255,107,107,.12);
   --ring:rgba(255,255,255,.07); --shadow:none; --lift:0 18px 40px rgba(0,0,0,.5);
 }
@@ -52,14 +72,14 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 @keyframes eq{0%,100%{clip-path:inset(72% 0 0 0 round 9px)}50%{clip-path:inset(0 0 0 0 round 9px)}}
 
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-weight:550;font-size:13px;white-space:nowrap;transition:background .2s,opacity .2s,transform .15s var(--ease),box-shadow .3s}
+.btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 16px;border-radius:99px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-weight:550;font-size:13px;white-space:nowrap;transition:background .2s,opacity .2s,transform .15s var(--ease),box-shadow .3s}
 @media (hover:hover){.btn:hover{background:var(--sunken)}}
 .btn:active,.icon:active{transform:scale(.95)}
 .btn:disabled{opacity:.4;pointer-events:none}
 .btn.solid{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-@media (hover:hover){.btn.solid:hover{opacity:.87}}
+@media (hover:hover){.btn.solid:hover{opacity:.9;box-shadow:0 6px 18px var(--accent-soft)}}
 .btn.danger{color:var(--bad)}
-.icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease)}
+.icon{width:36px;height:36px;display:grid;place-items:center;border-radius:99px;color:var(--text2);transition:background .2s,color .2s,transform .15s var(--ease)}
 @media (hover:hover){.icon:hover{background:var(--sunken);color:var(--text)}}
 .ld{--ld-fg:var(--surface);width:15px;height:15px;border-radius:4.5px;background:currentColor;display:inline-flex;align-items:flex-end;justify-content:center;gap:1.6px;padding-bottom:3.5px;flex:none;vertical-align:-2px}
 .ld i{width:2px;height:8px;border-radius:1px;background:var(--ld-fg);animation:eq 1s ease-in-out infinite}
@@ -79,7 +99,7 @@ header{display:flex;align-items:center;gap:8px;margin-bottom:22px;position:relat
 .gh{display:block;text-align:center;font:13px "Geist Mono",ui-monospace,monospace;color:var(--text);text-decoration:underline;text-underline-offset:3px;word-break:break-all}
 .ver{font-weight:500;color:var(--mute);font-size:13px;margin-left:4px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.02em}
-.logo{width:28px;height:28px;border-radius:8px;background:var(--text);color:var(--bg);display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
+.logo{width:28px;height:28px;border-radius:9px;background:linear-gradient(140deg,var(--accent),var(--accent2,#ff5fa2));color:#fff;display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:8px}
 .logo i{width:3px;height:12px;border-radius:2px;background:currentColor;clip-path:inset(50% 0 0 0 round 9px)}
 .logo i:nth-child(2){clip-path:inset(0 0 0 0 round 9px)} .logo i:nth-child(3){clip-path:inset(30% 0 0 0 round 9px)}
 body.busy .logo i{animation:eq 1s ease-in-out infinite}
@@ -87,12 +107,17 @@ body.busy .logo i:nth-child(2){animation-delay:-.35s} body.busy .logo i:nth-chil
 header .grow{flex:1}
 
 /* hero */
-.hero{position:relative;border-radius:22px;overflow:hidden;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);min-height:176px;display:flex;align-items:center}
+.hero{position:relative;border-radius:26px;overflow:hidden;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 40px rgba(20,20,40,.06);min-height:176px;display:flex;align-items:center}
+:root[data-theme=dark] .hero{box-shadow:inset 0 0 0 1px var(--line)}
 .hero .backdrop{position:absolute;inset:-40px;background:center/cover;filter:blur(40px) saturate(1.4);opacity:0;transform:scale(1.15);transition:opacity 1s,background-image .6s}
 .hero .backdrop.on{opacity:.45}
+.hero .backdrop.tint{inset:0;filter:none;transform:none}
+.hero .backdrop.tint.on{opacity:1}
 :root[data-theme=dark] .hero .backdrop.on{opacity:.35}
+:root[data-theme=dark] .hero .backdrop.tint.on{opacity:.75}
+.hero.tinted .veil{display:none}
 .hero .veil{position:absolute;inset:0;background:linear-gradient(90deg,var(--surface) 15%,color-mix(in srgb,var(--surface) 40%,transparent))}
-.hero .in{position:relative;display:flex;gap:24px;align-items:center;padding:24px;width:100%}
+.hero .in{position:relative;display:flex;gap:24px;align-items:center;padding:28px 30px;width:100%}
 .hero .art{width:128px;height:128px;border-radius:14px;flex:none;background:var(--sunken) center/cover;box-shadow:0 10px 30px rgba(0,0,0,.18);position:relative;transition:transform .6s var(--spring)}
 .hero .art .eq{position:absolute;right:10px;bottom:10px;display:flex;gap:2.5px;align-items:flex-end;justify-content:center;width:28px;height:28px;padding-bottom:7px;border-radius:8px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:0;transition:opacity .3s}
 .hero .art .eq i{width:3px;height:13px;background:#121214;border-radius:2px;animation:eq 1s ease-in-out infinite}
@@ -101,8 +126,8 @@ header .grow{flex:1}
 .paused .eq i,.paused .eqbig i,body.paused .logo i,.paused .bar i::after{animation-play-state:paused!important}
 .hero.paused .bar i{opacity:.45}
 .hero .body{flex:1;min-width:0}
-.hero .kicker{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);display:flex;align-items:center;gap:8px}
-.hero h1{font-size:26px;line-height:1.15;font-weight:720;letter-spacing:-.025em;margin:6px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero .kicker{font-size:13px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:8px}
+.hero h1{font-size:30px;line-height:1.12;font-weight:740;letter-spacing:-.035em;margin:6px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero .sub{color:var(--text2);font-size:13.5px;font-variant-numeric:tabular-nums;min-height:20px}
 .hero .sub .sep{color:var(--mute);margin:0 7px}
 .hero .now{color:var(--mute);font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:19px}
@@ -110,14 +135,14 @@ header .grow{flex:1}
 .stats{display:flex;gap:0;margin:2px 0 0}
 .stats span{display:flex;flex-direction:column;width:96px;flex:none}
 .stats b{font-weight:650;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
-.stats small{font-size:11px;color:var(--mute);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-.hero .bar{height:6px;border-radius:99px;background:var(--sunken);margin-top:14px;overflow:hidden;opacity:0;transition:opacity .4s}
+.stats small{font-size:12px;color:var(--mute);font-weight:500}
+.hero .bar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);margin-top:14px;overflow:hidden;opacity:0;transition:opacity .4s}
 .hero.syncing .bar{opacity:1}
 .hero:not(.syncing) .bar,.hero:not(.syncing) .now:empty{display:none}
-.hero .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--text);transition:width .8s var(--ease);position:relative;overflow:hidden}
+.hero .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent);transition:width .8s var(--ease);position:relative;overflow:hidden}
 .hero .bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:sheen 1.5s linear infinite}
 @keyframes sheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
-.hero .cta{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}
+.hero .cta{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
 .hero .cta:empty{display:none}
 .hero .big{font-size:40px;font-weight:750;letter-spacing:0;font-variant-numeric:tabular-nums;line-height:1;flex:none;text-align:right;padding-right:6px;white-space:nowrap}
 .hero .pics{display:flex;flex:none;padding-right:8px}
@@ -143,14 +168,21 @@ body.solo .hero h1{font-size:30px}
 .hero.empty .art{display:none}
 @media (hover:hover){.hero .art.click:hover{transform:translateY(-3px) scale(1.02)}}
 
+/* first start: three steps */
+.howto{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.howto>div{padding:20px;border-radius:20px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.howto b{display:grid;place-items:center;width:28px;height:28px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:700}
+.howto h4{font-size:14.5px;font-weight:650;letter-spacing:-.01em;margin:14px 0 4px}
+.howto p{color:var(--text2);font-size:13px;line-height:1.45}
+@media (max-width:620px){.howto{grid-template-columns:1fr}}
 /* grid */
-.section{display:flex;align-items:center;justify-content:space-between;margin:34px 2px 14px}
-.section h2{font-size:12px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.07em}
+.section{display:flex;align-items:center;justify-content:space-between;margin:40px 2px 16px}
+.section h2{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--text)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:22px 18px}
 .card{cursor:pointer;animation:rise .6s var(--ease) both;animation-delay:calc(var(--i,0) * 55ms);outline:0}
 .card.leave{animation:out .35s var(--ease) forwards}
 @keyframes out{to{opacity:0;transform:scale(.92)}}
-.card .cv{aspect-ratio:1;border-radius:14px;background:var(--sunken);position:relative;overflow:hidden;box-shadow:var(--shadow),inset 0 0 0 1px var(--ring);transition:transform .45s var(--ease),box-shadow .45s var(--ease)}
+.card .cv{aspect-ratio:1;border-radius:18px;background:var(--sunken);position:relative;overflow:hidden;box-shadow:var(--shadow),inset 0 0 0 1px var(--ring);transition:transform .45s var(--ease),box-shadow .45s var(--ease)}
 @media (hover:hover){.card:hover .cv,.card:focus-visible .cv{transform:translateY(-4px);box-shadow:var(--lift)}}
 .card .cv .img{position:absolute;inset:0;background:center/cover;opacity:0;transform:scale(1.04);transition:opacity .6s,transform .8s var(--ease)}
 .card .cv .img.loaded{opacity:1;transform:none}
@@ -192,7 +224,7 @@ body.solo .hero h1{font-size:30px}
 .celebrate .done-flash svg{animation:draw .55s .15s var(--ease) forwards}
 @keyframes flash{0%{opacity:0}15%{opacity:1}70%{opacity:1}100%{opacity:0}}
 @keyframes draw{to{stroke-dashoffset:0}}
-.card .t{margin-top:10px;font-weight:620;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .t{margin-top:12px;font-weight:640;font-size:14.5px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .m.warn{color:var(--warn)} .card .m.bad{color:var(--bad)}
 
@@ -209,19 +241,20 @@ body.aside .wrap{transform:translateX(var(--aside,0))}
 .drawer.on{transform:none;visibility:visible;transition:transform .45s var(--ease)}
 .drawer .grab{display:none}
 .drawer.drag{transition:none}
-.drawer .head{padding:20px;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line)}
+.drawer .head{padding:22px 20px 6px;display:flex;gap:16px;align-items:center}
 .drawer .head .art{width:84px;height:84px;border-radius:12px;background:var(--sunken) center/cover;flex:none;box-shadow:0 8px 22px rgba(0,0,0,.15)}
-.drawer .head h3{font-size:18px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
-.drawer .head p{color:var(--text2);font-size:12.5px;margin-top:3px;word-break:break-all}
+.drawer .head h3{font-size:22px;font-weight:740;letter-spacing:-.03em;line-height:1.2}
+.drawer .head .meta{color:var(--text2);font-size:13px;margin-top:2px}
+.drawer .head p{color:var(--mute);font:11.5px "Geist Mono",ui-monospace,monospace;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
 .drawer .song.still{animation:none!important}
-.drawer .acts{display:flex;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.drawer .acts{display:flex;gap:8px;padding:12px 20px 14px;border-bottom:1px solid var(--line)}
 .drawer .scroll{overflow:auto;flex:1;padding:6px 0 30px}
-.drawer h4{font-size:11.5px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;padding:16px 20px 6px}
-.drawer .song{display:flex;align-items:center;gap:12px;padding:7px 20px;font-size:13px;transition:background .15s}
+.drawer h4{font-size:13px;font-weight:650;color:var(--text2);padding:18px 20px 8px}
+.drawer .song{display:flex;align-items:center;gap:12px;padding:6px 12px;margin:0 8px;border-radius:12px;font-size:13px;transition:background .15s}
 .drawer .stagger .song{animation:fadein .4s both;animation-delay:calc(var(--k,0) * 14ms)}
 @media (hover:hover){.drawer .song:hover{background:var(--sunken)}}
-.drawer .song .n{width:22px;color:var(--mute);font-variant-numeric:tabular-nums;text-align:right;font-size:12px;flex:none}
-.drawer .song .th{width:40px;height:40px;border-radius:7px;flex:none;background:var(--sunken);overflow:hidden;display:grid;place-items:center;color:var(--mute)}
+.drawer .song .n{width:20px;color:var(--mute);font-variant-numeric:tabular-nums;text-align:right;font-size:12px;flex:none}
+.drawer .song .th{width:42px;height:42px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--ring);flex:none;background:var(--sunken);overflow:hidden;display:grid;place-items:center;color:var(--mute)}
 .drawer .song .th svg{width:16px;height:16px;opacity:.55}
 .drawer .song .th img{width:100%;height:100%;object-fit:cover;display:block;grid-area:1/1;opacity:0;transition:opacity .25s}
 .drawer .song .th img.ok{opacity:1}
@@ -238,7 +271,7 @@ body.aside .wrap{transform:translateX(var(--aside,0))}
 
 /* log */
 .log{margin-top:40px}
-.log-head{cursor:pointer;color:var(--mute);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.07em;display:inline-flex;align-items:center;gap:6px}
+.log-head{cursor:pointer;color:var(--mute);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
 @media (hover:hover){.log-head:hover{color:var(--text2)}}
 .log-head svg{width:12px;height:12px;transition:transform .3s var(--ease)}
 .log.open .log-head svg{transform:rotate(90deg)}
@@ -255,12 +288,12 @@ body.aside .wrap{transform:translateX(var(--aside,0))}
 .log pre:empty::before{content:"Nothing yet.";color:var(--mute)}
 .log pre .l{display:block;animation:fadein .4s}
 .log pre .l.still{animation:none}
-.tools{margin-top:16px;padding:12px 16px;border-radius:12px;background:var(--sunken);color:var(--text2);font-size:13px;display:none;align-items:center;gap:10px;animation:rise .4s var(--ease)}
+.tools{margin-top:16px;padding:12px 18px;border-radius:99px;background:var(--sunken);color:var(--text2);font-size:13px;display:none;align-items:center;gap:10px;animation:rise .4s var(--ease)}
 .tools.show{display:flex}
 .tools.bad{background:var(--bad-soft);color:var(--bad)}
 
 /* dialogs */
-dialog{margin:auto;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);padding:22px;width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.28)}
+dialog{margin:auto;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--text);padding:24px;width:min(480px,calc(100vw - 32px));box-shadow:0 24px 70px rgba(0,0,0,.28)}
 dialog[open]{animation:dlgIn .35s var(--spring)}
 dialog[open]::backdrop{animation:fadein .3s}
 dialog.closing{animation:dlgOut .18s var(--ease) forwards}
@@ -268,18 +301,19 @@ dialog.closing::backdrop{animation:fadeout .18s forwards}
 @keyframes dlgOut{to{opacity:0;transform:scale(.97)}}
 @keyframes fadeout{to{opacity:0}}
 @keyframes dlgIn{from{opacity:0;transform:translateY(10px) scale(.96)}}
-dialog::backdrop{background:rgba(0,0,0,.38)}
-dialog h3{font-size:17px;font-weight:700;letter-spacing:-.02em;margin-bottom:6px}
+dialog::backdrop{background:rgba(10,10,20,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+:root:not([data-theme=dark]) dialog{border-color:transparent}
+dialog h3{font-size:19px;font-weight:720;letter-spacing:-.03em;margin-bottom:6px}
 dialog p{color:var(--text2);font-size:13px;margin-bottom:18px}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 dialog .row .grow{margin-right:auto}
-.inp{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:12px;background:var(--sunken);color:var(--mute);transition:border-color .2s,box-shadow .2s,color .2s;margin-top:10px}
-.inp:focus-within{border-color:var(--text2);box-shadow:0 0 0 4px var(--ring);color:var(--text)}
+.inp{display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 14px;border:1px solid var(--line2);border-radius:14px;background:var(--sunken);color:var(--mute);transition:border-color .2s,box-shadow .2s,color .2s;margin-top:10px}
+.inp:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);color:var(--text)}
 .inp input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:inherit;height:100%}
 .inp .btn{height:30px}
 .svc{display:flex;gap:6px;margin-top:12px}
 .svc span{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--sunken);color:var(--mute);transition:all .3s var(--spring)}
-.svc span.on{background:var(--text);color:var(--bg);transform:scale(1.06)}
+.svc span.on{background:var(--accent);color:var(--accent-text);transform:scale(1.06)}
 .err{color:var(--bad);font-size:13px;margin-top:10px;animation:shake .4s}
 .err:empty{display:none}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
@@ -331,18 +365,41 @@ body.locked{overflow:hidden}
 }
 /* menu */
 .menu-wrap{position:relative}
-.menu{position:absolute;right:0;top:42px;z-index:15;min-width:236px;padding:6px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--lift);opacity:0;transform:translateY(-6px) scale(.97);transform-origin:top right;pointer-events:none;transition:opacity .18s,transform .3s var(--ease)}
+.menu{position:absolute;right:0;top:44px;z-index:15;min-width:236px;padding:6px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--lift);opacity:0;transform:translateY(-6px) scale(.97);transform-origin:top right;pointer-events:none;transition:opacity .18s,transform .3s var(--ease)}
 .menu.on{opacity:1;transform:none;pointer-events:auto}
 .menu .mi{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:550;text-align:left;transition:background .15s}
 @media (hover:hover){.menu .mi:hover{background:var(--sunken)}}
 .menu .mi svg{color:var(--text2)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
-.menu .lbl{font-size:11px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;padding:6px 10px 6px}
+.menu .lbl{font-size:12px;font-weight:600;color:var(--mute);padding:6px 10px 6px}
 .seg{--n:3;display:flex;gap:2px;padding:3px;margin:0 4px 4px;border-radius:10px;background:var(--sunken);position:relative}
 .seg button{flex:1;height:28px;padding:0 8px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--text2);position:relative;z-index:1;transition:color .25s;white-space:nowrap}
 .seg button.on{color:var(--text)}
 .seg .pill{position:absolute;top:3px;bottom:3px;left:3px;border-radius:7px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.12);transition:transform .35s var(--ease),width .35s var(--ease)}
 :root[data-theme=dark] .seg .pill{background:var(--line2)}
+/* colour palettes */
+.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:2px 10px 8px}
+.swatches button{aspect-ratio:1;border-radius:99px;background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);position:relative;transition:transform .2s var(--spring)}
+.swatches button.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--a)}
+.swatches button:active{transform:scale(.9)}
+@media (hover:hover){.swatches button:hover{transform:scale(1.1)}}
+.swatches button.add{background:var(--sunken);color:var(--text2);display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line2)}
+.swatches button.add svg{width:14px;height:14px}
+.swatches button.mine::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:99px;background:var(--surface);box-shadow:inset 0 0 0 2.5px var(--text2)}
+.palprev{display:flex;align-items:center;gap:12px;padding:16px;border-radius:16px;background:var(--bg);margin-bottom:6px}
+.palprev .btn{pointer-events:none}
+.palprev .sw{pointer-events:none}
+.palprev .bar{flex:1;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);overflow:hidden}
+.palprev .bar i{display:block;width:62%;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.colrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.colrow label{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--sunken);cursor:pointer}
+.colrow input{width:34px;height:34px;border:0;padding:0;border-radius:99px;background:none;cursor:pointer;flex:none}
+.colrow input::-webkit-color-swatch-wrapper{padding:0}
+.colrow input::-webkit-color-swatch{border:0;border-radius:99px}
+.colrow input::-moz-color-swatch{border:0;border-radius:99px}
+.colrow b{display:block;font-size:13px;font-weight:600}
+.colrow small{display:block;color:var(--mute);font:11.5px "Geist Mono",ui-monospace,monospace;text-transform:uppercase}
+@media (max-width:420px){.colrow{grid-template-columns:1fr}}
 /* settings */
 #setDlg{width:min(500px,calc(100vw - 32px));padding:20px 22px}
 #setDlg h3{margin-bottom:14px}
@@ -374,8 +431,8 @@ body.locked{overflow:hidden}
 .step b{min-width:22px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
 .sw{position:relative;width:40px;height:24px;flex:none;border-radius:99px;background:var(--line2);transition:background .25s;cursor:pointer}
 .sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .3s var(--spring),background .25s}
-.sw.on{background:var(--text)}
-.sw.on::after{transform:translateX(16px);background:var(--surface)}
+.sw.on{background:var(--accent)}
+.sw.on::after{transform:translateX(16px);background:#fff}
 .example{color:var(--mute);font-size:12px;font-family:"Geist Mono",ui-monospace,monospace}
 .set.col{flex-direction:column;align-items:stretch;gap:10px}
 .tpl{display:flex;align-items:center;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sunken);transition:border-color .2s,box-shadow .2s}
@@ -394,7 +451,7 @@ body.locked{overflow:hidden}
 .fold.busy{opacity:.6;pointer-events:none}
 .presets{display:flex;flex-wrap:wrap;gap:6px}
 .preset{height:30px;padding:0 11px;border-radius:8px;background:var(--sunken);font-size:12.5px;color:var(--text2);box-shadow:inset 0 0 0 1px transparent;transition:background .2s,color .2s,box-shadow .2s,transform .15s var(--ease);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.preset.on{color:var(--text);background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--text)}
+.preset.on{color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .preset:active{transform:scale(.96)}
 @media (hover:hover){.preset:hover{color:var(--text)}}
 .ownpat{display:flex;flex-direction:column;gap:10px;animation:rise .35s var(--ease) both}
@@ -447,6 +504,8 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
       <div class="menu" id="menu" role="menu">
         <div class="lbl">Appearance</div>
         <div class="seg" id="themeSeg"><span class="pill"></span><button data-t="">System</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+        <div class="lbl">Colours</div>
+        <div class="swatches" id="palSw"></div>
         <hr>
         <button class="mi" id="openSet"><svg><use href="#i-sliders"/></svg>Settings</button>
         <button class="mi" id="quitBtn"><svg><use href="#i-power"/></svg>Quit mp3mkr</button>
@@ -472,6 +531,11 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   </section>
   <div class="tools" id="tools"></div>
 
+  <div class="howto rise" id="howto" style="--d:2" hidden>
+    <div><b>1</b><h4>Copy a playlist link</h4><p>In Apple Music, Spotify or YouTube Music: Share → Copy link.</p></div>
+    <div><b>2</b><h4>Add it here</h4><p>Paste the link and pick a folder, like your MP3 player.</p></div>
+    <div><b>3</b><h4>Sync</h4><p>New songs are downloaded, removed ones deleted. Press Sync again any time.</p></div>
+  </div>
   <div class="section rise" id="plHead" style="--d:2"><h2>Playlists</h2></div>
   <div class="grid" id="grid"></div>
 
@@ -484,11 +548,19 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer">
   <div class="grab" id="dGrab"></div>
-  <div class="head"><div class="art" id="dArt"></div><div style="flex:1;min-width:0"><h3 id="dTitle"></h3><p id="dPath"></p></div><button class="icon" id="dClose"><svg><use href="#i-x"/></svg></button></div>
+  <div class="head"><div class="art" id="dArt"></div><div style="flex:1;min-width:0"><h3 id="dTitle"></h3><div class="meta" id="dMeta"></div><p id="dPath"></p></div><button class="icon" id="dClose"><svg><use href="#i-x"/></svg></button></div>
   <div class="acts"><button class="btn solid" id="dSync"><svg><use href="#i-sync"/></svg>Sync</button><button class="btn" id="dOpen"><svg><use href="#i-folder"/></svg>Open folder</button><span style="flex:1"></span><button class="btn danger" id="dRemove"><svg><use href="#i-trash"/></svg>Remove</button></div>
   <div class="scroll" id="dList"></div>
 </aside>
 
+<dialog id="palDlg">
+  <h3 id="palTitle">New palette</h3>
+  <p>Pick two colours. The page shows them while you choose.</p>
+  <div class="palprev" id="palPrev"><div class="logo"><i></i><i></i><i></i></div><span class="btn solid">Sync now</span><i class="sw on"></i><span class="bar"><i></i></span></div>
+  <label class="inp"><input id="palName" placeholder="Name" maxlength="30" autocomplete="off"></label>
+  <div class="colrow"><label><input type="color" id="palA"><span><b>Main colour</b><small id="palAx"></small></span></label><label><input type="color" id="palB"><span><b>Second colour</b><small id="palBx"></small></span></label></div>
+  <div class="row"><button class="btn danger grow" id="palDel" type="button">Delete</button><button class="btn" id="palCancel" type="button">Cancel</button><button class="btn solid" id="palSave" type="button">Save</button></div>
+</dialog>
 <dialog id="aboutDlg">
   <h3>mp3mkr <span class="ver" id="aboutVer"></span></h3>
   <p>Scan the code to open the mp3mkr page on another device, or open the link.</p>
@@ -631,12 +703,42 @@ document.querySelectorAll('dialog').forEach(d => {
 });
 // two backdrop layers so a new cover fades in over the old one
 let bgFront = null;
-function heroBackdrop(url){
+heroBackdrop.u = '-';
+// the main colour of a cover (null: grey, or the picture may not be read)
+const tints = new Map();
+function coverTint(url){
+  if(tints.has(url)) return tints.get(url);
+  const pr = new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try{
+      const c = document.createElement('canvas'); c.width = c.height = 20;
+      const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0, 20, 20);
+      const d = x.getImageData(0, 0, 20, 20).data; let r = 0, g = 0, b = 0, w = 0;
+      for(let i = 0; i < d.length; i += 4){
+        const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+        const sat = mx ? (mx - mn) / mx : 0, lum = (mx + mn) / 510;
+        const k = sat * sat * (lum > .15 && lum < .9 ? 1 : .15) + .001;
+        r += R * k; g += G * k; b += B * k; w += k;
+      }
+      const v = [r / w, g / w, b / w], mx = Math.max(...v), mn = Math.min(...v);
+      res(mx - mn < 30 ? null : v.map(c => Math.round(c * 225 / mx)).join(' '));
+    }catch(e){ res(null); } };
+    im.onerror = () => res(null); im.src = url;
+  });
+  tints.set(url, pr); return pr;
+}
+// two backdrop layers so a new colour fades in over the old one
+async function heroBackdrop(url){
   if(heroBackdrop.u === url) return; heroBackdrop.u = url;
-  const a = $('#heroBg'), b = $('#heroBg2');
-  const show = () => { const next = bgFront === a ? b : a; next.style.backgroundImage = url ? `url("${url}")` : ''; next.classList.toggle('on', !!url); if(bgFront) bgFront.classList.remove('on'); bgFront = next; };
-  if(!url || STILL){ show(); return; }
-  const im = new Image(); im.onload = () => { if(heroBackdrop.u === url) show(); }; im.src = url;
+  const t = url ? await coverTint(url) : 'var(--tint)';
+  if(heroBackdrop.u !== url) return;
+  const a = $('#heroBg'), b = $('#heroBg2'), next = bgFront === a ? b : a;
+  next.classList.toggle('tint', !!t);
+  next.style.backgroundImage = t
+    ? `radial-gradient(85% 150% at 100% 0%, rgb(${t} / .40), transparent 62%), radial-gradient(60% 120% at 70% 115%, rgb(${t} / .20), transparent 62%)`
+    : `url("${url}")`;
+  $('#hero').classList.toggle('tinted', !!t);
+  next.classList.add('on'); if(bgFront && bgFront !== next) bgFront.classList.remove('on'); bgFront = next;
 }
 function loadBg(el, url){
   if(el._src === url) return; el._src = url; el.classList.remove('loaded', 'on');
@@ -771,8 +873,9 @@ function renderHero(ps){
     title = 'Your music is in sync';
     sub = esc(`${plural(ps.length, 'playlist')} · ${plural(songs, 'song')} on disk`);
   } else {
-    kicker = 'Welcome'; title = 'Mirror playlists to your MP3 player';
-    sub = 'From Apple Music, Spotify or YouTube Music, with tags and covers. Press Add playlist at the top to start.';
+    kicker = 'Welcome to mp3mkr'; title = 'Your playlists, as MP3 files';
+    sub = 'Paste a link from Apple Music, Spotify or YouTube Music. Every song comes with its tags and cover.';
+    cta = `<button class="btn solid" data-hero="add">${icon('plus')}Add your first playlist</button>`;
   }
   const mode = (syncing.length ? (S.paused ? 'paused' : 'sync') : n ? 'out' : solo ? 'solo' : ps.some(p => p.error) ? 'err' : ps.length ? 'ok' : 'new') + ':' + (focus ? focus.id : '') + ':' + (solo ? (solo.state || '') + (solo.error ? 'e' : '') + changes(solo) : '');
   if(hero._mode !== undefined && hero._mode !== mode){ fadeIn(hero.querySelector('.body')); fadeIn($('#heroBig')); }
@@ -808,6 +911,7 @@ function render(){
 
   document.body.classList.toggle('solo', ps.length === 1);
   $('#plHead').hidden = !ps.length;
+  $('#howto').hidden = ps.length > 0;
   const {n, syncing} = renderHero(ps);
   maybePics(ps);
   const t = S.tools || {}, tb = $('#tools');
@@ -833,10 +937,11 @@ function render(){
 let favState = null;
 function setFavicon(alert, force){
   if(favState === alert && !force) return; favState = alert;
-  const dark = document.documentElement.dataset.theme === 'dark';
+  const cs = getComputedStyle(document.documentElement);
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-  x.fillStyle = dark ? '#f3f3f4' : '#121214'; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
-  x.fillStyle = dark ? '#121214' : '#fff';
+  const g = x.createLinearGradient(4, 4, 60, 60); g.addColorStop(0, cs.getPropertyValue('--accent').trim() || '#5b4ff5'); g.addColorStop(1, cs.getPropertyValue('--accent2').trim() || '#ff5fa2');
+  x.fillStyle = g; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
+  x.fillStyle = '#fff';
   [[18, 22], [29, 34], [40, 26]].forEach(([xx, h]) => { x.beginPath(); x.roundRect(xx, 46 - h, 7, h, 3.5); x.fill(); });
   if(alert){ x.fillStyle = '#f5a524'; x.beginPath(); x.arc(52, 12, 11, 0, 7); x.fill(); }
   $('#fav').href = c.toDataURL();
@@ -886,6 +991,7 @@ function renderDrawerHead(){
   if(!p){ closeDrawer(); return; }
   $('#dArt').style.backgroundImage = p.cover ? `url("${p.cover}")` : '';
   set($('#dTitle'), esc(p.name));
+  set($('#dMeta'), esc([p.total ? plural(p.total, 'song') : '', svcName[p.service]].filter(Boolean).join(' · ')));
   set($('#dPath'), '\u200e' + esc(tilde(p.root + (p.dir && p.dir !== '.' ? (S.os === 'windows' ? '\\' : '/') + p.dir : ''))) + '\u200e');
   const syn = p.state === 'syncing';
   $('#dSync').disabled = p.state === 'checking';
@@ -951,7 +1057,8 @@ $('#grid').addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.c
 $('#heroCta').addEventListener('click', e => {
   const b = e.target.closest('[data-hero]'); if(!b) return;
   const id = (S.playlists || [])[0] && S.playlists.length === 1 ? S.playlists[0].id : undefined;
-  if(b.dataset.hero === 'songs') openDrawer(id);
+  if(b.dataset.hero === 'add') openAdd();
+  else if(b.dataset.hero === 'songs') openDrawer(id);
   else if(b.dataset.hero === 'pause' || b.dataset.hero === 'resume') setPause(b.dataset.hero === 'pause');
   else if(b.dataset.hero === 'folder') api('open', {id}).catch(err => toast(err.message));
   else api('sync', id ? {id} : {}).catch(err => toast(err.message));
@@ -1007,7 +1114,7 @@ document.addEventListener('drop', e => {
 // ---------- menu
 const menu = $('#menu');
 function toggleMenu(on){ menu.classList.toggle('on', on); }
-$('#menuBtn').onclick = e => { e.stopPropagation(); toggleMenu(!menu.classList.contains('on')); markTheme(); };
+$('#menuBtn').onclick = e => { e.stopPropagation(); toggleMenu(!menu.classList.contains('on')); markTheme(); renderSwatches(); };
 document.addEventListener('click', e => { if(!e.target.closest('.menu-wrap')) toggleMenu(false); });
 document.addEventListener('keydown', e => { if(e.key === 'Escape') toggleMenu(false); });
 function markTheme(){
@@ -1027,6 +1134,79 @@ $('#themeSeg').onclick = e => {
   api('settings', {theme: t}).catch(err => toast(err.message));
 };
 markTheme();
+
+// ---------- colour palettes
+const PALETTES = [
+  {id: 'violet', name: 'Violet', a: '#5b4ff5', b: '#ff5fa2'},
+  {id: 'ocean', name: 'Ocean', a: '#0a7cff', b: '#2ed3c6'},
+  {id: 'forest', name: 'Forest', a: '#17924c', b: '#b5d334'},
+  {id: 'sunset', name: 'Sunset', a: '#f2581f', b: '#ff2d78'},
+  {id: 'rose', name: 'Rose', a: '#d92a68', b: '#ffa3c0'},
+  {id: 'gold', name: 'Gold', a: '#c98a00', b: '#ff5e1a'},
+  {id: 'berry', name: 'Berry', a: '#8e2bd9', b: '#3f63fb'},
+  {id: 'mint', name: 'Mint', a: '#0f9d8a', b: '#7be0a6'},
+  {id: 'cherry', name: 'Cherry', a: '#d1202f', b: '#ff8a3d'},
+  {id: 'graphite', name: 'Graphite', a: '#2a2a30', b: '#9a9aa6'},
+];
+const myPalettes = () => (S.settings && S.settings.palettes) || [];
+const allPalettes = () => PALETTES.concat(myPalettes());
+const curPaletteId = () => (S.settings && S.settings.palette) || 'violet';
+function usePalette(p, save){
+  const go = () => { applyPalette(p); setFavicon(favState, true); };
+  if(save && document.startViewTransition && !calm()) document.startViewTransition(go); else go();
+  try{ localStorage.setItem('mp3mkr-palette', JSON.stringify(p)); }catch(e){}
+}
+function renderSwatches(){
+  const cur = curPaletteId();
+  const sw = p => `<button type="button" class="${p.id === cur ? 'on' : ''}${PALETTES.includes(p) ? '' : ' mine'}" data-p="${esc(p.id)}" title="${esc(p.name || 'My palette')}${PALETTES.includes(p) ? '' : ' (click again to change)'}" style="--a:${p.a};--b:${p.b}"></button>`;
+  set($('#palSw'), allPalettes().map(sw).join('') + `<button type="button" class="add" data-p="+" title="Make your own">${icon('plus')}</button>`);
+}
+function savePalettes(list, id){
+  S.settings.palettes = list; S.settings.palette = id;
+  renderSwatches();
+  return api('settings', {palettes: list, palette: id}).catch(err => toast(err.message));
+}
+$('#palSw').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return; e.stopPropagation();
+  const id = b.dataset.p;
+  if(id === '+'){ toggleMenu(false); editPalette(null); return; }
+  const p = allPalettes().find(x => x.id === id); if(!p) return;
+  if(id === curPaletteId() && !PALETTES.includes(p)){ toggleMenu(false); editPalette(p); return; }
+  S.settings.palette = id; renderSwatches(); usePalette(p, true);
+  api('settings', {palette: id}).catch(err => toast(err.message));
+});
+let palEdit = null, palBefore = null;
+function palLive(){
+  const a = $('#palA').value, b = $('#palB').value;
+  $('#palAx').textContent = a; $('#palBx').textContent = b;
+  applyPalette({a, b});
+}
+function editPalette(p){
+  palEdit = p; palBefore = window.paletteObj;
+  const cur = window.paletteObj || PALETTES[0];
+  $('#palTitle').textContent = p ? 'Change palette' : 'New palette';
+  $('#palName').value = p ? p.name : '';
+  $('#palA').value = p ? p.a : cur.a; $('#palB').value = p ? p.b : cur.b;
+  $('#palDel').hidden = !p;
+  palLive(); $('#palDlg').showModal();
+}
+$('#palA').oninput = palLive; $('#palB').oninput = palLive;
+const palClose = () => { closeDlg($('#palDlg')); };
+$('#palCancel').onclick = () => { applyPalette(palBefore); palClose(); };
+$('#palDlg').addEventListener('close', () => { if(palBefore && !$('#palDlg')._saved) applyPalette(palBefore); $('#palDlg')._saved = false; });
+$('#palSave').onclick = () => {
+  const mine = myPalettes().slice();
+  const name = $('#palName').value.trim() || `My colours ${mine.length + 1}`;
+  const p = {id: palEdit ? palEdit.id : 'my-' + Date.now().toString(36), name, a: $('#palA').value, b: $('#palB').value};
+  const i = mine.findIndex(x => x.id === p.id);
+  if(i >= 0) mine[i] = p; else mine.push(p);
+  $('#palDlg')._saved = true; usePalette(p); savePalettes(mine, p.id); palClose();
+};
+$('#palDel').onclick = () => {
+  if(!palEdit) return;
+  const mine = myPalettes().filter(x => x.id !== palEdit.id);
+  $('#palDlg')._saved = true; usePalette(PALETTES[0]); savePalettes(mine, PALETTES[0].id); palClose();
+};
 
 // ---------- settings
 const sw = k => document.querySelector(`.sw[data-k=${k}]`);
@@ -1106,6 +1286,10 @@ function syncSettings(){
   // the server knows the theme too (e.g. a new browser): follow it if this one has none saved
   let saved = null; try{ saved = localStorage.getItem('mp3mkr-theme'); }catch(e){}
   if(saved === null && (st.theme || '') !== (window.themeChoice || '')){ applyTheme(st.theme || ''); markTheme(); setFavicon(favState, true); }
+  const pal = allPalettes().find(x => x.id === (st.palette || 'violet')) || PALETTES[0];
+  const po = window.paletteObj;
+  if(!$('#palDlg').open && (!po || po.a !== pal.a || po.b !== pal.b)) usePalette(pal);
+  if(menu.classList.contains('on') || !$('#palSw').innerHTML) renderSwatches();
   $('#byeText').textContent = st.background ? 'Checks stop until you open mp3mkr again.' : 'A running sync finishes first.';
   if(S.os === 'android'){ $('#loginRow').hidden = true; $('#bgTx').textContent = 'Wakes up only to check, then stops'; }
   if(S.server){ // a server runs until it is stopped here or with Ctrl+C

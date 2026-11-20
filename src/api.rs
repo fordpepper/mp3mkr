@@ -231,6 +231,19 @@ fn settings(b: &Body) -> Result<(), String> {
     }
     s.naming = s.naming.trim().to_string();
     check_template(&s.naming)?;
+    let hex = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+    if s.palettes.len() > 30 {
+        return Err("at most 30 own palettes".into());
+    }
+    for p in &mut s.palettes {
+        p.name = p.name.trim().chars().take(30).collect();
+        if p.id.is_empty() || p.id.len() > 40 || !hex(&p.a) || !hex(&p.b) {
+            return Err("a palette needs two colours like #5b4ff5".into());
+        }
+    }
+    if s.palette.len() > 40 {
+        return Err("unknown palette".into());
+    }
     if s.start_at_login != old.start_at_login {
         if let Err(e) = platform::set_autostart(s.start_at_login) {
             logf!("could not change start at login: {e}");

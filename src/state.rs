@@ -179,6 +179,25 @@ pub struct Settings {
     pub start_at_login: bool,
     #[serde(default)]
     pub quiet: bool,
+    /// the page's colours: a built-in palette's id or one of `palettes`
+    #[serde(default)]
+    pub palette: String,
+    /// palettes the user made
+    #[serde(default)]
+    pub palettes: Vec<Palette>,
+}
+
+/// Colours the user made: a main and a second colour (#rrggbb).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Palette {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub a: String,
+    #[serde(default)]
+    pub b: String,
 }
 
 impl Default for Settings {
@@ -198,6 +217,8 @@ impl Default for Settings {
             background: crate::is_android(),
             start_at_login: false,
             quiet: false,
+            palette: String::new(),
+            palettes: Vec::new(),
         }
     }
 }
