@@ -13,7 +13,7 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick;
   folders can be changed any time in *Settings → Folders* and the songs move along.
 - The song list shows each song's cover, and the top of the page the songs saved last.
-- Light or dark, and ten colour palettes in the ⋯ menu. Press **+** there to make your own
+- Light or dark, and ten colour palettes in the ⋯ menu; every colour on the page comes from the palette. Press **+** there to make your own
   from two colours (click your own palette again to change or delete it).
 - Downloads can be paused and resumed. *Logs* shows every step in detail.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while

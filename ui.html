@@ -28,8 +28,14 @@
     st.setProperty('--accent-text', lum(a) > .4 ? '#0c0b14' : '#fff');
     st.setProperty('--accent-soft', `rgb(${a.join(' ')} / ${dark ? .17 : .12})`);
     st.setProperty('--bg', css(mix(base, a, dark ? .045 : .035)));
+    // status colours: changes waiting = main colour, done = second colour, errors = the text colour
+    for(let i = 0; dark && lum(b) < .22 && i < 12; i++) b = mix(b, [255, 255, 255], .18);
+    for(let i = 0; !dark && lum(b) > .3 && i < 12; i++) b = mix(b, [0, 0, 0], .14);
+    st.setProperty('--ok', css(b)); st.setProperty('--ok-text', lum(b) > .4 ? '#0c0b14' : '#fff');
+    st.setProperty('--ok-soft', `rgb(${b.join(' ')} / ${dark ? .17 : .12})`);
   };
   try{ window.paletteObj = JSON.parse(localStorage.getItem('mp3mkr-palette') || 'null'); }catch(e){}
+  if(!window.paletteObj) window.paletteObj = {id: 'violet', a: '#5b4ff5', b: '#ff5fa2'};
   const at = window.applyTheme; window.applyTheme = c => { at(c); applyPalette(); };
   window.themeChoice = t; applyTheme(); m.addEventListener('change', () => { applyTheme(); window.onThemeChange && onThemeChange(); });
 })();
@@ -41,7 +47,7 @@
   --bg:#f7f7f9; --surface:#fff; --sunken:#f0f0f3; --line:#ebebef; --line2:#dadae0;
   --text:#121214; --text2:#55555e; --mute:#9d9da6;
   --accent:#5b4ff5; --accent-text:#fff; --accent-soft:rgba(91,79,245,.12); --tint:91 79 245;
-  --warn:#e08a00; --warn-soft:rgba(224,138,0,.14); --ok:#18a957; --ok-soft:rgba(24,169,87,.13); --bad:#e03b3b; --bad-soft:rgba(224,59,59,.1);
+  --accent2:#ff5fa2; --warn:var(--accent); --warn-soft:var(--accent-soft); --ok:var(--accent); --ok-text:var(--accent-text); --ok-soft:var(--accent-soft); --bad:var(--text); --bad-soft:color-mix(in srgb,var(--text) 8%,transparent);
   --ring:rgba(0,0,0,.07); --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.06); --lift:0 2px 4px rgba(0,0,0,.06),0 18px 40px rgba(0,0,0,.12);
   --r:16px; --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.5,.64,1);
 }
@@ -51,7 +57,6 @@
   --bg:#0b0b0d; --surface:#141417; --sunken:#1c1c20; --line:#232328; --line2:#303037;
   --text:#f3f3f4; --text2:#a2a2ab; --mute:#5f5f68;
   --accent:#8f87ff; --accent-text:#0c0b14; --accent-soft:rgba(143,135,255,.16); --tint:143 135 255;
-  --warn:#f5a524; --warn-soft:rgba(245,165,36,.15); --ok:#2bd46f; --ok-soft:rgba(43,212,111,.13); --bad:#ff6b6b; --bad-soft:rgba(255,107,107,.12);
   --ring:rgba(255,255,255,.07); --shadow:none; --lift:0 18px 40px rgba(0,0,0,.5);
 }
 *{box-sizing:border-box;margin:0}
@@ -191,8 +196,8 @@ body.solo .hero h1{font-size:30px}
 .card .cv .placeholder svg{width:34px;height:34px;stroke-width:1.3}
 .card .badge{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:99px;font-size:11.5px;font-weight:650;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);background:rgba(255,255,255,.85);color:#111;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:all .35s var(--spring)}
 .card .badge:empty{opacity:0;transform:scale(.7)}
-.card .badge.warn{background:var(--warn);color:#fff}
-.card .badge.bad{background:var(--bad);color:#fff}
+.card .badge.warn{background:var(--accent);color:var(--accent-text)}
+.card .badge.bad{background:var(--text);color:var(--bg)}
 .card .badge.ok{background:rgba(255,255,255,.85);color:var(--ok)}
 .card .badge svg{width:13px;height:13px;stroke-width:2.6}
 .card .badge .ld{color:#121214;--ld-fg:#fff;margin:0 -3px}
@@ -219,7 +224,7 @@ body.solo .hero h1{font-size:30px}
 .card .ring .bg{stroke:rgba(255,255,255,.3)}
 .card .ring .fg{stroke:#fff;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .8s var(--ease)}
 .done-flash{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;background:rgba(0,0,0,.16);opacity:0;pointer-events:none}
-.done-flash svg{width:46px;height:46px;padding:12px;border-radius:50%;background:var(--ok);color:#fff;stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30;box-shadow:0 6px 18px rgba(0,0,0,.18);box-sizing:border-box}
+.done-flash svg{width:46px;height:46px;padding:12px;border-radius:50%;background:var(--ok);color:var(--ok-text);stroke-width:2.6;stroke-dasharray:30;stroke-dashoffset:30;box-shadow:0 6px 18px rgba(0,0,0,.18);box-sizing:border-box}
 .celebrate .done-flash{animation:flash 1.9s var(--ease) forwards}
 .celebrate .done-flash svg{animation:draw .55s .15s var(--ease) forwards}
 @keyframes flash{0%{opacity:0}15%{opacity:1}70%{opacity:1}100%{opacity:0}}
@@ -401,7 +406,8 @@ body.locked{overflow:hidden}
 .colrow small{display:block;color:var(--mute);font:11.5px "Geist Mono",ui-monospace,monospace;text-transform:uppercase}
 @media (max-width:420px){.colrow{grid-template-columns:1fr}}
 /* settings */
-#setDlg{width:min(500px,calc(100vw - 32px));padding:20px 22px}
+#setDlg{width:min(520px,calc(100vw - 32px));padding:22px 22px 18px;max-height:min(760px,calc(100dvh - 32px));display:flex;flex-direction:column}
+#setDlg .panes{overflow:auto;margin:0 -6px;padding:0 6px 4px;flex:1;min-height:0}
 #setDlg h3{margin-bottom:14px}
 .tabs{margin:0 0 6px}
 .tabs button{height:30px;min-width:0;padding:0 4px;overflow:hidden;text-overflow:ellipsis}
@@ -411,7 +417,18 @@ body.locked{overflow:hidden}
 .pane{grid-area:1/1;visibility:hidden;opacity:0;transition:opacity .25s,visibility 0s .25s}
 .pane.on{visibility:visible;opacity:1;transition:opacity .3s .05s}
 .set.own{margin-top:10px;border-top:0;padding:4px 2px;min-height:0}
-.set{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);min-height:58px}
+.set{display:flex;align-items:center;gap:14px;padding:11px 14px;border-top:1px solid var(--line);min-height:54px}
+.pane h5{font-size:13px;font-weight:600;color:var(--text2);margin:18px 4px 8px}
+.pane h5:first-child{margin-top:4px}
+.pane .note{color:var(--mute);font-size:12.5px;margin:-4px 4px 10px}
+.group{background:var(--sunken);border-radius:16px;overflow:hidden}
+.group .set:first-child{border-top:0}
+.group.pad{padding:12px}
+.group .seg,.group .step,.group .num,.group .sel{background:color-mix(in srgb,var(--text) 6%,transparent)}
+.group .step,.group .num,.group .sel{border-color:transparent}
+.group .preset{background:var(--surface)}
+.group .preset.on{background:var(--accent-soft)}
+:root[data-theme=dark] .group .set{border-top-color:var(--line2)}
 .pane .set:first-child{border-top:0}
 .set .tx{flex:1;min-width:0}
 .set .tx b{display:block;font-weight:600;font-size:13.5px}
@@ -591,23 +608,35 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 </dialog>
 <dialog id="setDlg">
   <h3>Settings</h3>
-  <div class="seg tabs" id="setTabs"><span class="pill"></span><button data-p="0" class="on"><span class="lg">Schedule</span><span class="sh">Checks</span></button><button data-p="1"><span class="lg">Downloads</span><span class="sh">Quality</span></button><button data-p="2">Names</button><button data-p="3">Folders</button><button data-p="4">App</button></div>
+  <div class="seg tabs" id="setTabs"><span class="pill"></span><button data-p="0" class="on">Sync</button><button data-p="1">Songs</button><button data-p="2">Folders</button></div>
   <div class="panes">
     <div class="pane on">
-      <div class="set" id="everyRow"><div class="tx"><b>Check regularly</b></div><div class="ctl dim">every <input class="num" id="everyMin" type="number" min="1" max="1440" inputmode="numeric"> min</div><button class="sw" data-k="every" role="switch"></button></div>
-      <div class="set" id="dailyRow"><div class="tx"><b>Check daily</b></div><div class="ctl dim">at <select class="sel" id="dailyH"></select>:<select class="sel" id="dailyM"></select></div><button class="sw" data-k="daily" role="switch"></button></div>
-      <div class="set"><div class="tx"><b>Only on Wi-Fi</b><span>No checks on mobile data</span></div><button class="sw" data-k="wifiOnly" role="switch"></button></div>
-      <div class="set"><div class="tx"><b>Sync automatically</b><span>Download changes right away</span></div><button class="sw" data-k="autoSync" role="switch"></button></div>
+      <h5>Look for changes</h5>
+      <div class="group">
+        <div class="set" id="everyRow"><div class="tx"><b>Regularly</b></div><div class="ctl dim">every <input class="num" id="everyMin" type="number" min="1" max="1440" inputmode="numeric"> min</div><button class="sw" data-k="every" role="switch"></button></div>
+        <div class="set" id="dailyRow"><div class="tx"><b>Once a day</b></div><div class="ctl dim">at <select class="sel" id="dailyH"></select>:<select class="sel" id="dailyM"></select></div><button class="sw" data-k="daily" role="switch"></button></div>
+        <div class="set"><div class="tx"><b>Only on Wi-Fi</b></div><button class="sw" data-k="wifiOnly" role="switch"></button></div>
+      </div>
+      <h5>When a playlist changed</h5>
+      <div class="group">
+        <div class="set"><div class="tx"><b>Sync right away</b><span>Otherwise it waits for you</span></div><button class="sw" data-k="autoSync" role="switch"></button></div>
+        <div class="set"><div class="tx"><b>Notify me</b></div><button class="sw" data-k="quiet" data-inv role="switch"></button></div>
+      </div>
+      <h5 id="bgHead">In the background</h5>
+      <div class="group" id="bgGroup">
+        <div class="set" id="bgRow"><div class="tx"><b>Keep checking when closed</b><span id="bgTx">Only while one of the checks above is on</span></div><button class="sw" data-k="background" role="switch"></button></div>
+        <div class="set" id="loginRow"><div class="tx"><b id="loginLbl">Start at login</b></div><button class="sw" data-k="startAtLogin" role="switch"></button></div>
+      </div>
     </div>
     <div class="pane">
-      <div class="set wrap"><div class="tx"><b>Quality</b></div><div class="ctl"><div class="seg" data-k="quality" data-v=',320,192,128' data-l="Best,320,192,128"></div></div></div>
-      <div class="set"><div class="tx"><b>Explicit versions</b><span>Prefer uncensored songs</span></div><button class="sw" data-k="clean" data-inv role="switch"></button></div>
-      <div class="set wrap"><div class="tx"><b>Cover size</b></div><div class="ctl"><div class="seg" data-k="coverPx" data-v="0,600,1000" data-l="500,600,1000 px" data-num></div></div></div>
-      <div class="set"><div class="tx"><b>Downloads at once</b><span>Fewer use less memory</span></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
-      <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
-    </div>
-    <div class="pane">
-      <div class="set col first"><div class="tx"><b>How songs are named</b></div>
+      <h5>Sound</h5>
+      <div class="group">
+        <div class="set wrap"><div class="tx"><b>Quality</b></div><div class="ctl"><div class="seg" data-k="quality" data-v=',320,192,128' data-l="Best,320,192,128"></div></div></div>
+        <div class="set"><div class="tx"><b>Explicit versions</b><span>Uncensored when there is one</span></div><button class="sw" data-k="clean" data-inv role="switch"></button></div>
+        <div class="set"><div class="tx"><b>Delete removed songs</b><span>When they leave the playlist</span></div><button class="sw" data-k="keepRemoved" data-inv role="switch"></button></div>
+      </div>
+      <h5>File names</h5>
+      <div class="group pad">
         <div class="presets" id="presets"></div>
         <div class="ownpat" id="ownBox" hidden>
           <label class="tpl" id="tplBox"><input id="tpl" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="t"></label>
@@ -616,14 +645,16 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
           <div class="hint">Tap a code to add it. Other text stays as typed; put it in 'quotes' if it looks like a code.</div>
         </div>
       </div>
+      <h5>More</h5>
+      <div class="group">
+        <div class="set wrap"><div class="tx"><b>Cover size</b></div><div class="ctl"><div class="seg" data-k="coverPx" data-v="0,600,1000" data-l="500,600,1000 px" data-num></div></div></div>
+        <div class="set"><div class="tx"><b>Downloads at once</b><span>Fewer use less memory</span></div><div class="ctl"><div class="step"><button id="wDown" aria-label="Fewer">−</button><b id="wNum">4</b><button id="wUp" aria-label="More">+</button></div></div></div>
+      </div>
     </div>
     <div class="pane">
-      <div class="set col first"><div class="tx"><b>Where playlists are saved</b><span>Change it any time. The songs move along.</span></div><div class="folders" id="folders"></div></div>
-    </div>
-    <div class="pane">
-      <div class="set" id="bgRow"><div class="tx"><b>Check while closed</b><span id="bgTx">Keeps running only when checks are on</span></div><button class="sw" data-k="background" role="switch"></button></div>
-      <div class="set" id="loginRow"><div class="tx"><b id="loginLbl">Start at login</b><span>Quietly, in the background</span></div><button class="sw" data-k="startAtLogin" role="switch"></button></div>
-      <div class="set"><div class="tx"><b>Notifications</b><span>When playlists change or finish</span></div><button class="sw" data-k="quiet" data-inv role="switch"></button></div>
+      <h5>Where each playlist is saved</h5>
+      <p class="note">Change it any time. The songs move along.</p>
+      <div class="folders" id="folders"></div>
     </div>
   </div>
   <div class="row"><button class="btn solid" id="setDone">Done</button></div>
@@ -702,43 +733,11 @@ document.querySelectorAll('dialog').forEach(d => {
   d.addEventListener('click', e => { if(downOut && e.target === d && outside(e)) closeDlg(d); downOut = false; });
 });
 // two backdrop layers so a new cover fades in over the old one
-let bgFront = null;
-heroBackdrop.u = '-';
-// the main colour of a cover (null: grey, or the picture may not be read)
-const tints = new Map();
-function coverTint(url){
-  if(tints.has(url)) return tints.get(url);
-  const pr = new Promise(res => {
-    const im = new Image(); im.crossOrigin = 'anonymous';
-    im.onload = () => { try{
-      const c = document.createElement('canvas'); c.width = c.height = 20;
-      const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0, 20, 20);
-      const d = x.getImageData(0, 0, 20, 20).data; let r = 0, g = 0, b = 0, w = 0;
-      for(let i = 0; i < d.length; i += 4){
-        const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B);
-        const sat = mx ? (mx - mn) / mx : 0, lum = (mx + mn) / 510;
-        const k = sat * sat * (lum > .15 && lum < .9 ? 1 : .15) + .001;
-        r += R * k; g += G * k; b += B * k; w += k;
-      }
-      const v = [r / w, g / w, b / w], mx = Math.max(...v), mn = Math.min(...v);
-      res(mx - mn < 30 ? null : v.map(c => Math.round(c * 225 / mx)).join(' '));
-    }catch(e){ res(null); } };
-    im.onerror = () => res(null); im.src = url;
-  });
-  tints.set(url, pr); return pr;
-}
-// two backdrop layers so a new colour fades in over the old one
-async function heroBackdrop(url){
-  if(heroBackdrop.u === url) return; heroBackdrop.u = url;
-  const t = url ? await coverTint(url) : 'var(--tint)';
-  if(heroBackdrop.u !== url) return;
-  const a = $('#heroBg'), b = $('#heroBg2'), next = bgFront === a ? b : a;
-  next.classList.toggle('tint', !!t);
-  next.style.backgroundImage = t
-    ? `radial-gradient(85% 150% at 100% 0%, rgb(${t} / .40), transparent 62%), radial-gradient(60% 120% at 70% 115%, rgb(${t} / .20), transparent 62%)`
-    : `url("${url}")`;
-  $('#hero').classList.toggle('tinted', !!t);
-  next.classList.add('on'); if(bgFront && bgFront !== next) bgFront.classList.remove('on'); bgFront = next;
+// the top card: a soft wash of the palette's two colours
+function heroBackdrop(){
+  if(heroBackdrop.done) return; heroBackdrop.done = true;
+  const l = $('#heroBg'); l.classList.add('tint', 'on'); $('#hero').classList.add('tinted');
+  l.style.backgroundImage = 'radial-gradient(85% 150% at 100% 0%, rgb(var(--tint) / .34), transparent 62%), radial-gradient(60% 120% at 72% 115%, color-mix(in srgb, var(--accent2) 22%, transparent), transparent 62%)';
 }
 function loadBg(el, url){
   if(el._src === url) return; el._src = url; el.classList.remove('loaded', 'on');
@@ -943,7 +942,7 @@ function setFavicon(alert, force){
   x.fillStyle = g; x.beginPath(); x.roundRect(4, 4, 56, 56, 15); x.fill();
   x.fillStyle = '#fff';
   [[18, 22], [29, 34], [40, 26]].forEach(([xx, h]) => { x.beginPath(); x.roundRect(xx, 46 - h, 7, h, 3.5); x.fill(); });
-  if(alert){ x.fillStyle = '#f5a524'; x.beginPath(); x.arc(52, 12, 11, 0, 7); x.fill(); }
+  if(alert){ x.fillStyle = cs.getPropertyValue('--accent2').trim() || '#ff5fa2'; x.beginPath(); x.arc(52, 12, 11, 0, 7); x.fill(); }
   $('#fav').href = c.toDataURL();
 }
 
@@ -1293,7 +1292,7 @@ function syncSettings(){
   $('#byeText').textContent = st.background ? 'Checks stop until you open mp3mkr again.' : 'A running sync finishes first.';
   if(S.os === 'android'){ $('#loginRow').hidden = true; $('#bgTx').textContent = 'Wakes up only to check, then stops'; }
   if(S.server){ // a server runs until it is stopped here or with Ctrl+C
-    $('#loginRow').hidden = true; $('#bgRow').hidden = true;
+    $('#loginRow').hidden = true; $('#bgRow').hidden = true; $('#bgHead').hidden = true; $('#bgGroup').hidden = true;
     $('#quitBtn').lastChild.textContent = 'Stop server';
     document.querySelector('#bye h3').textContent = 'Stop the server?';
     $('#byeYes').textContent = 'Stop';
