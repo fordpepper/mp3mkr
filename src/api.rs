@@ -32,6 +32,7 @@ pub fn snapshot() -> Value {
         "server": server_mode(),
         "terminal": crate::terminal_host(),
         "autoWorkers": crate::state::auto_workers(),
+        "covers": crate::covers::CHANGED.load(Ordering::SeqCst),
     })
 }
 
@@ -408,18 +409,35 @@ pub fn embedded_cover(path: &Path) -> Option<(String, Vec<u8>)> {
     None
 }
 
-/// The songs saved last (newest first), for the pictures at the top of the page.
+/// The songs saved last (newest first), each with a cover no other one has, for the
+/// pictures on the page. "i" counts all songs, also the ones left out.
 pub fn recent(n: usize) -> Value {
     let ps: Vec<(String, std::path::PathBuf)> = cfg().playlists.iter().filter_map(|p| p.folder().map(|f| (p.id.clone(), f))).collect();
     let mut all = Vec::new();
     for (id, dir) in ps {
-        for e in sync::load_manifest(&dir).tracks.values() {
-            if let Ok(t) = std::fs::metadata(dir.join(&e.file)).and_then(|m| m.modified()) {
-                all.push((t, json!({"id": id, "file": e.file, "title": e.title, "artist": e.artist})));
+        for e in sync::load_manifest(&dir).tracks.into_values() {
+            let path = dir.join(&e.file);
+            if let Ok(t) = std::fs::metadata(&path).and_then(|m| m.modified()) {
+                all.push((t, id.clone(), path, e));
             }
         }
     }
     all.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut seen = std::collections::HashSet::new();
-    Value::Array(all.into_iter().filter(|(_, v)| seen.insert(format!("{}|{}", v["artist"], v["title"]))).take(n).map(|x| x.1).collect())
+    let (mut songs, mut pics) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    let mut out = Vec::new();
+    for (_, id, path, e) in all {
+        if out.len() >= n {
+            break;
+        }
+        if !songs.insert(format!("{}|{}", e.artist, e.title)) {
+            continue; // the same song in another playlist
+        }
+        let i = songs.len() - 1;
+        if let Some(h) = crate::covers::picture_hash(&path) {
+            if pics.insert(h) {
+                out.push(json!({"id": id, "file": e.file, "title": e.title, "artist": e.artist, "i": i, "h": format!("{h:x}")}));
+            }
+        }
+    }
+    Value::Array(out)
 }

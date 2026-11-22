@@ -169,6 +169,7 @@ pub fn check_playlist(id: &str) {
         added.len(),
         removed.len()
     );
+    crate::covers::repair(id, &dir, &f.tracks);
 }
 
 fn list_or_none(v: Vec<String>) -> Option<Vec<String>> {
@@ -242,7 +243,7 @@ pub struct RunSt {
     start: Instant,
     done: i64,
     todo: i64,
-    covers: HashMap<String, Option<Arc<Vec<u8>>>>,
+    covers: HashMap<String, Arc<Vec<u8>>>,
     tmp: PathBuf,
     retries: bool,
     pub paused: bool,
@@ -655,6 +656,7 @@ fn sync_inner(id: &str) {
         failed.len()
     );
     platform::media_scan(&dir);
+    crate::covers::repair(id, &dir, &f.tracks);
 }
 
 fn make_temp_dir() -> PathBuf {
@@ -1139,33 +1141,28 @@ fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSe
     (failed, again)
 }
 
-/// A cover picture (cached for the sync: songs of one album share it).
-fn cover(r: &SyncRun, u: &str) -> Option<Arc<Vec<u8>>> {
-    if u.is_empty() {
-        return None;
+/// A cover picture (kept for the sync: songs of one album share it).
+fn cover(r: &SyncRun, t: &Track) -> Option<Arc<Vec<u8>>> {
+    if let Some(b) = r.lock().covers.get(&t.cover) {
+        return Some(b.clone());
     }
-    if let Some(b) = r.lock().covers.get(u) {
-        return b.clone();
+    if let Some(b) = crate::covers::fetch(&t.cover).map(Arc::new) {
+        let mut g = r.lock();
+        if g.covers.len() > 64 {
+            g.covers.clear(); // keep memory low on long playlists
+        }
+        g.covers.insert(t.cover.clone(), b.clone());
+        return Some(b);
     }
-    let mut b = crate::net::get(u, &[]);
-    if b.as_ref().map(|b| b.len() < 100).unwrap_or(true) && u.ends_with("/hq720.jpg") {
-        // older videos: smaller, but no black bars
-        b = crate::net::get(&format!("{}mqdefault.jpg", u.trim_end_matches("hq720.jpg")), &[]);
-    }
-    let b = b.ok().filter(|b| b.len() >= 100).map(Arc::new);
-    let mut g = r.lock();
-    if g.covers.len() > 64 {
-        g.covers.clear(); // keep memory low on long playlists
-    }
-    g.covers.insert(u.to_string(), b.clone());
-    b
+    logf!("  the usual cover of {} - {} could not be loaded, looking elsewhere", t.artist, t.title);
+    crate::covers::search(t).map(Arc::new)
 }
 
 /// Converts one downloaded file into the playlist folder.
 fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
     let t = j.t.lock().unwrap().clone();
     let name = format!("{} - {}", file_artist(&t.artist, &t.title), t.title);
-    let cover_path = cover(r, &t.cover).and_then(|b| {
+    let cover_path = cover(r, &t).and_then(|b| {
         let p = path.with_extension("cover");
         std::fs::write(&p, b.as_slice()).ok().map(|_| p)
     });

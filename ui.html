@@ -69,7 +69,20 @@ html{scrollbar-gutter:stable}
 html,.drawer .scroll,.log pre,.dirs,dialog{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
 body{font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:"ss01";-webkit-font-smoothing:antialiased}
 svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.wrap{max-width:980px;margin:0 auto;padding:32px 20px 96px}
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.wrap{width:100%;max-width:980px;margin:0 auto;padding:32px 20px 22px;flex:none}
+/* the rest of the screen: the covers of the songs, slowly passing by */
+.wall{position:relative;flex:1 0 230px;overflow:hidden;contain:strict;-webkit-mask-image:linear-gradient(transparent,#000 70px);mask-image:linear-gradient(transparent,#000 70px)}
+.wall .rows{position:absolute;left:0;top:0;animation:fadein 1s both}
+.wall .wr{display:flex;width:max-content;animation:wall var(--t) linear infinite;will-change:transform}
+.wall .wr:nth-child(even){animation-direction:reverse}
+.wall .wt{width:var(--s);height:var(--s);padding:5px;flex:none}
+.wall .wt>i{display:grid;place-items:center;width:100%;height:100%;border-radius:calc(var(--s) * .13);background:var(--c,var(--sunken)) center/cover;box-shadow:inset 0 0 0 1px var(--ring);color:color-mix(in srgb,var(--text) 32%,transparent);transition:transform .35s var(--spring)}
+.wall .wt[data-pl]{cursor:pointer}
+.wall .wt svg{width:28%;height:28%;stroke-width:1.4}
+@media (hover:hover){.wall .wt[data-pl]:hover>i{transform:scale(1.06)}}
+@keyframes wall{to{transform:translateX(-50%)}}
+body.stopped{display:block}
 .rise{animation:rise .65s var(--ease) both;animation-delay:calc(var(--d,0) * 80ms)}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 @keyframes fadein{from{opacity:0}}
@@ -163,15 +176,18 @@ header .grow{flex:1}
 .hero .pics a:first-child{margin-left:0}
 @media (hover:hover){.hero .pics:hover a{margin-left:6px;transform:none}.hero .pics:hover a:first-child{margin-left:0}}
 @keyframes popin{from{opacity:0;transform:translateY(10px) scale(.85) rotate(var(--r,0deg))}}
-.hero.syncing .pics a{width:60px;height:60px;margin-left:-22px}
+.hero.syncing .pics a{width:60px;height:60px;margin-left:-28px}
 .hero.syncing .pics a:first-child{margin-left:0}
-@media (max-width:900px){.hero .pics a:nth-child(n+4){display:none}}
-@media (max-width:620px){
-  .hero .pics{order:-1;padding:0 0 2px 4px}
-  .hero .pics a{width:58px;height:58px;margin-left:-20px;border-radius:11px}
-  .hero.syncing .pics a{width:46px;height:46px;margin-left:-16px}
-  .hero .pics a:nth-child(n+5){display:none}
+.hero .pics a.ph{box-shadow:0 0 0 2px var(--surface);background:color-mix(in srgb,var(--accent) calc(10% + var(--k) * 3%),var(--sunken));cursor:default}
+@media (max-width:900px){
+  .hero .pics a,.hero.syncing .pics a{width:54px;height:54px;margin-left:-22px;border-radius:11px}
   .hero .pics a:first-child{margin-left:0}
+}
+/* phones: all six in one row over the name, as wide as the card */
+@media (max-width:620px){
+  .hero .pics{width:100%;padding:0 6px}
+  .hero .pics a,.hero.syncing .pics a{flex:1 1 0;width:auto;min-width:0;max-width:74px;height:auto;aspect-ratio:1;margin-left:-4%}
+  .hero .pics a:first-child,.hero.syncing .pics a:first-child{margin-left:0}
 }
 .hero .big small{display:block;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--text2);margin-top:6px}
 
@@ -352,12 +368,14 @@ dialog .row .grow{margin-right:auto}
 .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
 
 @media (max-width:620px){
-  .hero .in{flex-direction:column;align-items:flex-start;gap:16px}
+  .hero .in,body.solo .hero .in{display:grid;grid-template-columns:100%;gap:18px;padding:24px 22px}
+  .hero .pics{grid-row:1;grid-column:1}
+  .hero .body{grid-row:2;grid-column:1}
   .hero .art,body.solo .hero .art{width:112px;height:112px}
   body.solo .hero h1{font-size:24px}
-  .hero .big{position:absolute;top:24px;right:24px;font-size:28px;padding:0}
+  .hero .big{grid-row:2;grid-column:1;justify-self:end;align-self:start;font-size:26px;padding:0}
   .hero .big small{margin-top:4px;font-size:11px}
-  .hero.syncing .pics{display:none}
+  .hero.syncing h1{padding-right:84px}
   .hero .bar{margin-top:20px}
   .hero h1{font-size:22px;white-space:normal}
   .grid{grid-template-columns:repeat(2,1fr);gap:18px 14px}
@@ -401,6 +419,7 @@ body.locked{overflow:hidden}
 .swatches button:active{transform:scale(.9)}
 @media (hover:hover){.swatches button:hover{transform:scale(1.1)}}
 .swatches button.add{background:var(--sunken);color:var(--text2);display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line2)}
+.swatches button.cov{border-radius:30%}
 .swatches button.add svg{width:14px;height:14px}
 .swatches button.mine::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:99px;background:var(--surface);box-shadow:inset 0 0 0 2.5px var(--text2)}
 .palprev{display:flex;align-items:center;gap:12px;padding:16px;border-radius:16px;background:var(--bg);margin-bottom:6px}
@@ -574,6 +593,8 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
     <div class="collapse" id="logWrap"><div><pre id="log"></pre></div></div>
   </div>
 </div>
+
+<div class="wall" id="wall" aria-hidden="true"></div>
 
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer">
@@ -761,32 +782,138 @@ function loadBg(el, url){
 }
 
 // ---------- pictures of the songs saved last
-let picsSig = null, picsBusy = false, picsAgain = false;
+// The covers on the page: six at the top (random ones of the newest ten songs), the rest
+// on the wall at the bottom. Every cover is shown once.
+const TOP = 6, NEWEST = 10;
+const thumbs = new Map();
+// a small copy of a cover, what it looks like (to spot the same one twice) and its colours
+function thumb(x){
+  const u = `/api/art?id=${encodeURIComponent(x.id)}&f=${encodeURIComponent(x.file)}&h=${x.h}`;
+  if(!thumbs.has(x.h)) thumbs.set(x.h, (async () => {
+    try{
+      const im = new Image(); im.src = u; await im.decode();
+      const pic = scaled(im, 200), small = scaled(scaled(pic, 96), 48), look = scaled(scaled(small, 24), 12);
+      const px = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const blob = await new Promise(r => pic.toBlob(r, 'image/jpeg', .86));
+      return {...x, src: URL.createObjectURL(blob), look: px(look), hues: hueBins(px(scaled(small, 24)))};
+    }catch(e){ thumbs.delete(x.h); return null; }
+  })());
+  return thumbs.get(x.h);
+}
+// (in steps: a big jump at once keeps only some of the pixels)
+function scaled(im, n){ const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', {willReadFrequently: n < 100}); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, n, n); return c; }
+function sameLook(p, q){ let d = 0; for(let i = 0; i < p.length; i++) if(i % 4 < 3) d += Math.abs(p[i] - q[i]); return d / (p.length * .75) < 7; }
+const shuffle = l => { l = l.slice(); for(let i = l.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+let libSig = null, libBusy = false, libAgain = false, topPics = [];
 async function loadPics(){
-  if(picsBusy){ picsAgain = true; return; }
-  picsBusy = true;
+  if(libBusy){ libAgain = true; return; }
+  libBusy = true;
   try{
-    let list;
-    if(window.__S){ const x = new XMLHttpRequest(); x.open('GET', '/api/recent', false); x.send(); list = JSON.parse(x.responseText); }
-    else { const r = await fetch('/api/recent', {cache: 'no-store'}); list = r.ok ? await r.json() : []; }
-    const sig = list.map(x => x.id + '/' + x.file).join('|');
-    if(sig !== picsSig){
-      picsSig = sig;
-      const urls = list.map(x => `/api/art?id=${encodeURIComponent(x.id)}&f=${encodeURIComponent(x.file)}`);
-      // only songs that really have a cover
-      const ok = window.__S ? urls.map(() => true) : await Promise.all(urls.map(u => new Promise(res => { const im = new Image(); im.onload = () => res(true); im.onerror = () => res(false); im.src = u; })));
-      const rot = [-4, 3, -2, 4, -3, 2];
-      set($('#heroPics'), list.map((x, i) => ok[i] ? `<a style="background-image:url('${urls[i]}');--r:${rot[i]}deg;--k:${i}" title="${esc(x.title + ' · ' + x.artist)}" data-pl="${esc(x.id)}"></a>` : '').join(''));
+    const r = await fetch('/api/recent', {cache: 'no-store'}), list = r.ok ? await r.json() : [];
+    const sig = list.map(x => x.h).join();
+    if(sig !== libSig){
+      libSig = sig;
+      const uniq = []; let at = 0;
+      const more = async n => { for(const t of await Promise.all(list.slice(at, at + n).map(thumb))) if(t && !uniq.some(o => sameLook(o.look, t.look))) uniq.push(t); at += n; };
+      // the newest ten songs; older ones only fill up when they share covers
+      while(at < list.length && (list[at].i < NEWEST || uniq.length < TOP)) await more(list[at].i < NEWEST ? list.filter((x, k) => k >= at && x.i < NEWEST).length : 3);
+      let pool = uniq.filter(x => x.i < NEWEST);
+      if(pool.length < TOP) pool = uniq.slice(0, TOP);
+      const kept = topPics.filter(t => pool.some(x => x.h === t.h)), rest = pool.filter(x => !kept.some(t => t.h === x.h));
+      topPics = kept.concat(shuffle(rest).slice(0, TOP - kept.length));
+      showTop(); paletteFromCovers();
+      while(at < list.length) await more(8);
+      wallPics = shuffle(uniq.filter(x => !topPics.includes(x)));
+      buildWall(true);
     }
-  }catch(e){}
-  picsBusy = false;
-  if(picsAgain){ picsAgain = false; setTimeout(loadPics, 1500); }
+  }catch(e){ libSig = null; }
+  libBusy = false;
+  if(libAgain){ libAgain = false; setTimeout(loadPics, 1500); }
+}
+const ROT = [-4, 3, -2, 4, -3, 2];
+function showTop(){
+  const key = topPics.map(x => x.h).join();
+  set($('#heroPics'), topPics.map((x, i) => `<a style="background-image:url('${x.src}');--r:${ROT[i]}deg;--k:${i}" title="${esc(x.title + ' · ' + x.artist)}" data-pl="${esc(x.id)}" data-h="${key ? x.h : ''}"></a>`).join(''));
 }
 $('#heroPics').addEventListener('click', e => { const a = e.target.closest('a[data-pl]'); if(a) openDrawer(a.dataset.pl); });
 let picsKey = '';
 function maybePics(ps){
-  const k = ps.map(p => p.id + ':' + (p.synced || 0) + ':' + (p.state === 'syncing' ? Math.floor((p.done || 0) / 3) : p.state)).join(',');
+  const songs = ps.reduce((a, p) => a + (p.synced || 0), 0);
+  // their places are kept free until they are loaded, so nothing jumps
+  if(libSig === null && songs && !$('#heroPics').innerHTML) set($('#heroPics'), ROT.slice(0, Math.min(TOP, songs)).map((r, i) => `<a class="ph" style="--r:${r}deg;--k:${i}"></a>`).join(''));
+  const k = (S.covers || 0) + ';' + ps.map(p => p.id + ':' + (p.synced || 0) + ':' + (p.state === 'syncing' ? (topPics.length < TOP ? Math.floor((p.done || 0) / 3) : 's') : p.state)).join(',');
   if(k !== picsKey){ picsKey = k; loadPics(); }
+  if(!wallBox) buildWall();
+}
+
+// ---------- the wall
+let wallPics = [], wallBox = null;
+function buildWall(fresh){
+  const el = $('#wall'), W = el.clientWidth, H = el.clientHeight; if(!W || !H) return;
+  if(!fresh && wallBox && wallBox.W === W && H <= wallBox.H) return;
+  const n = wallPics.length, min = W < 620 ? 84 : 108, max = W < 620 ? 128 : 176;
+  // as small as possible while every cover is there only once; the last row ends with the screen
+  let rows = 0, per = 0, s = 0;
+  for(let r = Math.max(1, Math.floor(H / min)); r >= 1; r--){
+    rows = r; s = H / r; per = Math.ceil(W / s) + 1;
+    if(r * per <= n || H / (r - 1) > max) break;
+  }
+  wallBox = {W, H};
+  // places without a cover get a tile in the palette's colours, spread out evenly
+  const total = rows * per, tiles = []; let used = 0;
+  for(let k = 0; k < total; k++){ const want = Math.floor((k + 1) * Math.min(n, total) / total); tiles.push(want > used ? wallPics[used++] : null); }
+  const tile = (x, k) => x ? `<div class="wt" data-pl="${esc(x.id)}" title="${esc(x.title + ' · ' + x.artist)}"><i style="background-image:url('${x.src}')"></i></div>`
+    : `<div class="wt"><i style="--c:color-mix(in srgb,color-mix(in srgb,var(--accent),var(--accent2) ${k * 37 % 101}%) ${14 + k * 13 % 22}%,var(--surface))">${icon('note')}</i></div>`;
+  let h = '';
+  for(let r = 0; r < rows; r++){
+    const row = tiles.slice(r * per, (r + 1) * per).map((x, k) => tile(x, r * per + k)).join('');
+    h += `<div class="wr" style="--t:${Math.round(per * (9 + r % 3 * 2))}s">${row}${row}</div>`;
+  }
+  el.innerHTML = `<div class="rows" style="--s:${s.toFixed(3)}px">${h}</div>`;
+}
+$('#wall').addEventListener('click', e => { const t = e.target.closest('[data-pl]'); if(t) openDrawer(t.dataset.pl); });
+let wallTimer; new ResizeObserver(() => { clearTimeout(wallTimer); wallTimer = setTimeout(() => { if(wallBox) buildWall(); }, 180); }).observe($('#wall'));
+
+// ---------- the palette made from the six covers
+const COVERS = {id: 'covers', name: 'From your covers', a: '#0a7cff', b: '#2ed3c6'};
+try{ const o = JSON.parse(localStorage.getItem('mp3mkr-covers') || 'null'); if(o){ COVERS.a = o.a; COVERS.b = o.b; } }catch(e){}
+const BINS = 24;
+// how much of each hue a picture has, strong colours count more
+function hueBins(d){
+  const out = Array.from({length: BINS}, () => [0, 0, 0, 0]);
+  for(let i = 0; i < d.length; i += 4){
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), c = mx - Math.min(r, g, b);
+    if(mx < 50 || c < 36) continue;
+    const h = mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    const w = (c / 255) ** 1.5, o = out[Math.floor(h / 6 * BINS) % BINS];
+    o[0] += w; o[1] += r * w; o[2] += g * w; o[3] += b * w;
+  }
+  return out;
+}
+function paletteFromCovers(){
+  if(!topPics.length) return;
+  const sum = Array.from({length: BINS}, () => [0, 0, 0, 0]);
+  for(const p of topPics){ // each cover counts the same, however colourful; a nearly grey one counts less
+    const t = p.hues.reduce((a, o) => a + o[0], 0); if(t < 1) continue;
+    const k = Math.min(1, t / 20) / t; p.hues.forEach((o, i) => o.forEach((v, j) => { sum[i][j] += v * k; }));
+  }
+  const near = i => [-1, 0, 1].map(k => sum[(i + k + BINS) % BINS]);
+  const score = sum.map((_, i) => near(i).reduce((a, o, k) => a + o[0] * (k === 1 ? 1 : .5), 0));
+  const best = skip => score.reduce((m, v, i) => (skip === undefined || Math.min(Math.abs(i - skip), BINS - Math.abs(i - skip)) >= 3) && (m < 0 || v > score[m]) ? i : m, -1);
+  const hex = i => {
+    let [w, r, g, b] = near(i).reduce((a, o) => a.map((v, j) => v + o[j]), [0, 0, 0, 0]); if(!w) return null;
+    let c = [r / w, g / w, b / w];
+    // a little stronger than the average, which is always duller than the picture
+    const avg = (c[0] + c[1] + c[2]) / 3; c = c.map(v => avg + (v - avg) * 1.55);
+    return '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+  };
+  const i = best(), a = score[i] > .02 && hex(i) || '#6b6b76'; // only grey covers
+  const j = best(i), b = score[j] > score[i] * .06 && hex(j) || (a === '#6b6b76' ? '#b4b4be' : '#' + [1, 3, 5].map(k => Math.round(parseInt(a.slice(k, k + 2), 16) * .5 + 127).toString(16).padStart(2, '0')).join(''));
+  if(a === COVERS.a && b === COVERS.b) return;
+  COVERS.a = a; COVERS.b = b;
+  try{ localStorage.setItem('mp3mkr-covers', JSON.stringify({a, b})); }catch(e){}
+  if($('#palSw').innerHTML) renderSwatches();
+  if(curPaletteId() === 'covers' && !$('#palDlg').open) usePalette({...COVERS}, true);
 }
 
 // ---------- cards
@@ -1020,7 +1147,7 @@ function renderDrawerHead(){
   $('#dSync').disabled = p.state === 'checking';
   set($('#dSync'), syn ? (S.paused ? icon('play') + 'Resume' : icon('pause') + 'Pause') : icon('sync') + 'Sync');
   $('#dSync').classList.toggle('solid', !syn || !!S.paused);
-  const sig = [p.state, p.synced, p.added, p.removed, (p.failed||[]).length].join('|');
+  const sig = [S.covers, p.state, p.synced, p.added, p.removed, (p.failed||[]).length].join('|');
   if(sig !== drawerSig && drawerSig !== ''){ drawerSig = sig; if(!p.state) loadTracks(); }
   drawerSig = sig;
 }
@@ -1160,6 +1287,7 @@ markTheme();
 
 // ---------- colour palettes
 const PALETTES = [
+  COVERS,
   {id: 'ocean', name: 'Ocean', a: '#0a7cff', b: '#2ed3c6'},
   {id: 'violet', name: 'Violet', a: '#5b4ff5', b: '#ff5fa2'},
   {id: 'forest', name: 'Forest', a: '#17924c', b: '#b5d334'},
@@ -1171,6 +1299,7 @@ const PALETTES = [
   {id: 'cherry', name: 'Cherry', a: '#d1202f', b: '#ff8a3d'},
   {id: 'graphite', name: 'Graphite', a: '#2a2a30', b: '#9a9aa6'},
 ];
+const BASE = PALETTES.find(p => p.id === 'ocean');
 const myPalettes = () => (S.settings && S.settings.palettes) || [];
 const allPalettes = () => PALETTES.concat(myPalettes());
 const curPaletteId = () => (S.settings && S.settings.palette) || 'ocean';
@@ -1181,7 +1310,7 @@ function usePalette(p, save){
 }
 function renderSwatches(){
   const cur = curPaletteId();
-  const sw = p => `<button type="button" class="${p.id === cur ? 'on' : ''}${PALETTES.includes(p) ? '' : ' mine'}" data-p="${esc(p.id)}" title="${esc(p.name || 'My palette')}${PALETTES.includes(p) ? '' : ' (click again to change)'}" style="--a:${p.a};--b:${p.b}"></button>`;
+  const sw = p => `<button type="button" class="${p.id === cur ? 'on' : ''}${p === COVERS ? ' cov' : ''}${PALETTES.includes(p) ? '' : ' mine'}" data-p="${esc(p.id)}" title="${esc(p.name || 'My palette')}${PALETTES.includes(p) ? '' : ' (click again to change)'}" style="--a:${p.a};--b:${p.b}"></button>`;
   set($('#palSw'), allPalettes().map(sw).join('') + `<button type="button" class="add" data-p="+" title="Make your own">${icon('plus')}</button>`);
 }
 function savePalettes(list, id){
@@ -1206,7 +1335,7 @@ function palLive(){
 }
 function editPalette(p){
   palEdit = p; palBefore = window.paletteObj;
-  const cur = window.paletteObj || PALETTES[0];
+  const cur = window.paletteObj || BASE;
   $('#palTitle').textContent = p ? 'Change palette' : 'New palette';
   $('#palName').value = p ? p.name : '';
   $('#palA').value = p ? p.a : cur.a; $('#palB').value = p ? p.b : cur.b;
@@ -1228,7 +1357,7 @@ $('#palSave').onclick = () => {
 $('#palDel').onclick = () => {
   if(!palEdit) return;
   const mine = myPalettes().filter(x => x.id !== palEdit.id);
-  $('#palDlg')._saved = true; usePalette(PALETTES[0]); savePalettes(mine, PALETTES[0].id); palClose();
+  $('#palDlg')._saved = true; usePalette(BASE); savePalettes(mine, BASE.id); palClose();
 };
 
 // ---------- settings
@@ -1309,7 +1438,7 @@ function syncSettings(){
   // the server knows the theme too (e.g. a new browser): follow it if this one has none saved
   let saved = null; try{ saved = localStorage.getItem('mp3mkr-theme'); }catch(e){}
   if(saved === null && (st.theme || '') !== (window.themeChoice || '')){ applyTheme(st.theme || ''); markTheme(); setFavicon(favState, true); }
-  const pal = allPalettes().find(x => x.id === (st.palette || 'ocean')) || PALETTES[0];
+  const pal = allPalettes().find(x => x.id === (st.palette || 'ocean')) || BASE;
   const po = window.paletteObj;
   if(!$('#palDlg').open && (!po || po.a !== pal.a || po.b !== pal.b)) usePalette(pal);
   if(menu.classList.contains('on') || !$('#palSw').innerHTML) renderSwatches();
@@ -1408,7 +1537,7 @@ $('#byeNo').onclick = () => closeDlg($('#bye'));
 $('#byeYes').onclick = async () => { closeDlg($('#bye')); stopped = true; await api('quit').catch(() => {}); showStopped(); };
 let stopped = false;
 function showStopped(){
-  document.body.innerHTML = `<div class="bye-page"><div class="logo big-logo"><i></i><i></i><i></i></div><h1>mp3mkr has stopped</h1><p>You can close this tab.</p></div>`;
+  document.body.className = 'stopped'; document.body.innerHTML = `<div class="bye-page"><div class="logo big-logo"><i></i><i></i><i></i></div><h1>mp3mkr has stopped</h1><p>You can close this tab.</p></div>`;
   document.title = 'mp3mkr (stopped)'; window.close();
   try{ window.mp3mkrApp && mp3mkrApp.quit(); }catch(e){}
 }

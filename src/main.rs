@@ -6,6 +6,7 @@
 #[macro_use]
 pub mod state;
 pub mod api;
+pub mod covers;
 pub mod http;
 pub mod icon;
 pub mod moves;

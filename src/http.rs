@@ -325,7 +325,7 @@ fn route(req: &Req) -> Resp {
         ("GET", "/api/ping") => resp(200, "text/plain; charset=utf-8", APP_NAME),
         ("GET", "/api/version") => resp(200, "text/plain; charset=utf-8", build_tag()),
         ("GET", "/api/state") => json_resp(200, &api::snapshot()),
-        ("GET", "/api/recent") => json_resp(200, &api::recent(6)),
+        ("GET", "/api/recent") => json_resp(200, &api::recent(96)),
         ("GET", "/api/art") => match api::art(req.q("id").unwrap_or(""), req.q("f").unwrap_or("")) {
             Some((mime, b)) => {
                 let mut r = resp(200, &mime, b);
