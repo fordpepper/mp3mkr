@@ -12,19 +12,21 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick;
   folders can be changed any time in *Settings → Folders* and the songs move along.
-- The song list shows each song's cover. The top of the page shows six random ones of the ten songs saved last, and the rest
-  of the screen is a moving wall of all the other covers. No cover is shown twice.
-- A song that could not get its cover gets one later, when the playlist is checked.
-- Light or dark, ten colour palettes in the ⋯ menu and one made from the six covers at the top; every colour on the page comes from the palette. Press **+** there to make your own
-  from two colours (click your own palette again to change or delete it).
+- The top of the page shows six random covers of the ten songs saved last; the rest of the
+  screen is a moving wall of all the others. No cover is shown twice. Tap one to find its song.
+- The song list shows every cover and can be searched.
+- A song that could not get its cover gets one later, when its playlist is checked.
+- Light or dark, ten colour palettes in the ⋯ menu, and one made from the six covers. Press **+**
+  there to make your own from two colours (click it again to change or delete it). Every
+  colour on the page comes from the palette.
 - Downloads can be paused and resumed. *Logs* shows every step in detail.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 - Written in Rust: it uses about 3 MB of memory while it waits.
 
-![mp3mkr](docs/screenshot.png)
+![mp3mkr](docs/screenshot.jpg)
 
-<img src="docs/songs.png" alt="The song list with covers" width="340">
+<img src="docs/phone.jpg" alt="mp3mkr on a phone" width="300"> <img src="docs/songs.jpg" alt="The song list with covers and search" width="300">
 
 ## Download
 

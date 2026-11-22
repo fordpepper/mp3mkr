@@ -81,6 +81,7 @@ body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .wall .wt[data-pl]{cursor:pointer}
 .wall .wt svg{width:28%;height:28%;stroke-width:1.4}
 @media (hover:hover){.wall .wt[data-pl]:hover>i{transform:scale(1.06)}}
+@media (max-width:620px){body.locked .wall .wr{animation-play-state:paused}}
 @keyframes wall{to{transform:translateX(-50%)}}
 body.stopped{display:block}
 .rise{animation:rise .65s var(--ease) both;animation-delay:calc(var(--d,0) * 80ms)}
@@ -193,7 +194,7 @@ header .grow{flex:1}
 
 /* one playlist: the hero is the playlist */
 body.solo .section,body.solo #grid{display:none}
-body.solo .hero{min-height:236px}
+body.solo .hero{min-height:262px}
 .hero{min-height:204px}
 body.solo .hero .in{padding:28px;gap:28px}
 body.solo .hero .art{width:180px;height:180px;border-radius:16px}
@@ -300,6 +301,14 @@ body.aside .wrap{transform:translateX(var(--aside,0))}
 .drawer .song.rm .st b{text-decoration:line-through;color:var(--text2)}
 .drawer .song.rm .n,.drawer .song.fail .n{color:var(--bad);font-weight:700}
 .drawer .song.fail span{color:var(--bad)}
+.drawer .song.hit{animation:hit 2.6s var(--ease)!important}
+@keyframes hit{0%,55%{background:var(--accent-soft)}}
+.drawer .find{display:flex;align-items:center;gap:9px;height:38px;margin:12px 20px 2px;padding:0 13px;border-radius:99px;background:var(--sunken);color:var(--mute);flex:none;transition:box-shadow .2s}
+.drawer .find:focus-within{box-shadow:0 0 0 2px var(--accent)}
+.drawer .find svg{width:15px;height:15px}
+.drawer .find input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text);font:inherit;font-size:13.5px}
+.drawer .find input::-webkit-search-cancel-button{-webkit-appearance:none}
+#dNone{padding:20px}
 .drawer .empty-note{padding:8px 20px;color:var(--mute);font-size:13px}
 
 /* log */
@@ -368,6 +377,7 @@ dialog .row .grow{margin-right:auto}
 .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
 
 @media (max-width:620px){
+  body.solo .hero{min-height:332px}
   .hero .in,body.solo .hero .in{display:grid;grid-template-columns:100%;gap:18px;padding:24px 22px}
   .hero .pics{grid-row:1;grid-column:1}
   .hero .body{grid-row:2;grid-column:1}
@@ -388,6 +398,8 @@ dialog .row .grow{margin-right:auto}
   .drawer .head h3{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .drawer .head p{word-break:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
   .drawer .acts{padding:12px 18px}
+  .drawer .find{height:42px;margin:12px 18px 2px}
+  .drawer .find input{font-size:16px}
   .drawer .scroll{padding-bottom:calc(24px + env(safe-area-inset-bottom));overscroll-behavior:contain}
   .drawer .song{padding:8px 18px}
   .drawer h4{padding:16px 18px 6px}
@@ -524,6 +536,7 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
 </head>
 <body>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
@@ -601,6 +614,8 @@ html.still *,html.still *::before,html.still *::after{animation:none!important;t
   <div class="grab" id="dGrab"></div>
   <div class="head"><div class="art" id="dArt"></div><div style="flex:1;min-width:0"><h3 id="dTitle"></h3><div class="meta" id="dMeta"></div><p id="dPath"></p></div><button class="icon" id="dClose"><svg><use href="#i-x"/></svg></button></div>
   <div class="acts"><button class="btn solid" id="dSync"><svg><use href="#i-sync"/></svg>Sync</button><button class="btn" id="dOpen"><svg><use href="#i-folder"/></svg>Open folder</button><span style="flex:1"></span><button class="btn danger" id="dRemove"><svg><use href="#i-trash"/></svg>Remove</button></div>
+  <label class="find" id="dFindBox" hidden><svg><use href="#i-find"/></svg><input id="dFind" type="search" placeholder="Search songs" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
+  <div class="empty-note" id="dNone" hidden>No song found</div>
   <div class="scroll" id="dList"></div>
 </aside>
 
@@ -832,10 +847,9 @@ async function loadPics(){
 }
 const ROT = [-4, 3, -2, 4, -3, 2];
 function showTop(){
-  const key = topPics.map(x => x.h).join();
-  set($('#heroPics'), topPics.map((x, i) => `<a style="background-image:url('${x.src}');--r:${ROT[i]}deg;--k:${i}" title="${esc(x.title + ' · ' + x.artist)}" data-pl="${esc(x.id)}" data-h="${key ? x.h : ''}"></a>`).join(''));
+  set($('#heroPics'), topPics.map((x, i) => `<a style="background-image:url('${x.src}');--r:${ROT[i]}deg;--k:${i}" title="${esc(x.title + ' · ' + x.artist)}" data-pl="${esc(x.id)}" data-f="${esc(x.file)}"></a>`).join(''));
 }
-$('#heroPics').addEventListener('click', e => { const a = e.target.closest('a[data-pl]'); if(a) openDrawer(a.dataset.pl); });
+$('#heroPics').addEventListener('click', e => { const a = e.target.closest('a[data-pl]'); if(a) openDrawer(a.dataset.pl, a.dataset.f); });
 let picsKey = '';
 function maybePics(ps){
   const songs = ps.reduce((a, p) => a + (p.synced || 0), 0);
@@ -862,7 +876,7 @@ function buildWall(fresh){
   // places without a cover get a tile in the palette's colours, spread out evenly
   const total = rows * per, tiles = []; let used = 0;
   for(let k = 0; k < total; k++){ const want = Math.floor((k + 1) * Math.min(n, total) / total); tiles.push(want > used ? wallPics[used++] : null); }
-  const tile = (x, k) => x ? `<div class="wt" data-pl="${esc(x.id)}" title="${esc(x.title + ' · ' + x.artist)}"><i style="background-image:url('${x.src}')"></i></div>`
+  const tile = (x, k) => x ? `<div class="wt" data-pl="${esc(x.id)}" data-f="${esc(x.file)}" title="${esc(x.title + ' · ' + x.artist)}"><i style="background-image:url('${x.src}')"></i></div>`
     : `<div class="wt"><i style="--c:color-mix(in srgb,color-mix(in srgb,var(--accent),var(--accent2) ${k * 37 % 101}%) ${14 + k * 13 % 22}%,var(--surface))">${icon('note')}</i></div>`;
   let h = '';
   for(let r = 0; r < rows; r++){
@@ -871,7 +885,7 @@ function buildWall(fresh){
   }
   el.innerHTML = `<div class="rows" style="--s:${s.toFixed(3)}px">${h}</div>`;
 }
-$('#wall').addEventListener('click', e => { const t = e.target.closest('[data-pl]'); if(t) openDrawer(t.dataset.pl); });
+$('#wall').addEventListener('click', e => { const t = e.target.closest('[data-pl]'); if(t) openDrawer(t.dataset.pl, t.dataset.f); });
 let wallTimer; new ResizeObserver(() => { clearTimeout(wallTimer); wallTimer = setTimeout(() => { if(wallBox) buildWall(); }, 180); }).observe($('#wall'));
 
 // ---------- the palette made from the six covers
@@ -1100,8 +1114,11 @@ function setFavicon(alert, force){
 // ---------- drawer
 let drawerId = null, drawerSig = '';
 let drawerFresh = false;
-function openDrawer(id){
-  drawerId = id; drawerSig = ''; drawerFresh = true;
+let drawerSong = '';
+function openDrawer(id, file){
+  if(id !== drawerId) $('#dFind').value = '';
+  drawerId = id; drawerSig = ''; drawerFresh = true; drawerSong = file || '';
+  if(file) $('#dFind').value = '';
   const d = $('#drawer'); d.style.transform = ''; d.classList.add('on'); $('#scrim').classList.add('on'); $('#scrim').style.opacity = '';
   document.body.classList.add('locked');
   makeRoom();
@@ -1174,13 +1191,31 @@ async function loadTracks(){
   if(r.tracks && r.tracks.length){
     h += `<h4>On disk · ${r.tracks.length}</h4>`;
     r.tracks.forEach((x, i) => {
-      h += `<div class="song${k >= 24 ? ' still' : ''}" style="--k:${k++}"><span class="n">${i + 1}</span><span class="th">${icon('note')}<img loading="lazy" alt="" src="/api/art?id=${encodeURIComponent(id)}&amp;f=${encodeURIComponent(x.file)}" onload="this.classList.add('ok')" onerror="this.remove()"></span><div class="st"><b>${esc(x.title)}</b><span>${esc(x.artist)}</span></div><span class="d">${mmss(x.dur)}</span></div>`;
+      h += `<div class="song${k >= 24 ? ' still' : ''}" style="--k:${k++}" data-f="${esc(x.file)}"><span class="n">${i + 1}</span><span class="th">${icon('note')}<img loading="lazy" alt="" src="/api/art?id=${encodeURIComponent(id)}&amp;f=${encodeURIComponent(x.file)}" onload="this.classList.add('ok')" onerror="this.remove()"></span><div class="st"><b>${esc(x.title)}</b><span>${esc(x.artist)}</span></div><span class="d">${mmss(x.dur)}</span></div>`;
     });
   } else h += `<div class="empty-note">Nothing downloaded yet. Press Sync to start.</div>`;
   const L = $('#dList'), top = drawerFresh ? 0 : L.scrollTop;
   L.classList.toggle('stagger', drawerFresh); drawerFresh = false;
   L.innerHTML = h; L.scrollTop = top;
+  $('#dFindBox').hidden = L.querySelectorAll('.song').length < 12; findSongs();
+  const hit = drawerSong && [...L.querySelectorAll('.song[data-f]')].find(e => e.dataset.f === drawerSong); drawerSong = '';
+  if(hit){ L.classList.remove('stagger'); L.scrollTop = hit.offsetTop - L.offsetTop - (L.clientHeight - hit.offsetHeight) / 2; hit.classList.add('hit'); setTimeout(() => hit.classList.remove('hit'), 2700); }
 }
+// search in the song list: every word must be in the title or the artist
+const plain = t => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+function findSongs(){
+  const box = $('#dFindBox'), words = box.hidden ? [] : plain($('#dFind').value).split(/\s+/).filter(Boolean), L = $('#dList');
+  let head = null, n = 0, all = 0;
+  const end = () => { if(head) head.hidden = !n; all += n; };
+  for(const e of L.children){
+    if(e.tagName === 'H4'){ end(); head = e; n = 0; }
+    else if(e.classList.contains('song')){ const t = plain([...e.querySelectorAll('.st>*')].map(x => x.textContent).join(' ')); e.hidden = !words.every(w => t.includes(w)); if(!e.hidden) n++; }
+  }
+  end();
+  $('#dNone').hidden = !words.length || all > 0;
+}
+$('#dFind').addEventListener('input', () => { $('#dList').classList.remove('stagger'); $('#dList').scrollTop = 0; findSongs(); });
+$('#dFind').addEventListener('keydown', e => { if(e.key === 'Escape' && e.target.value){ e.stopPropagation(); e.target.value = ''; findSongs(); } else if(e.key === 'Enter') e.target.blur(); });
 $('#dClose').onclick = closeDrawer;
 $('#scrim').onclick = closeDrawer;
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && drawerId) closeDrawer(); });
@@ -1324,7 +1359,7 @@ $('#palSw').addEventListener('click', e => {
   if(id === '+'){ toggleMenu(false); editPalette(null); return; }
   const p = allPalettes().find(x => x.id === id); if(!p) return;
   if(id === curPaletteId() && !PALETTES.includes(p)){ toggleMenu(false); editPalette(p); return; }
-  S.settings.palette = id; renderSwatches(); usePalette(p, true);
+  S.settings.palette = id; renderSwatches(); usePalette(p, true); toast(p.name || 'My palette');
   api('settings', {palette: id}).catch(err => toast(err.message));
 });
 let palEdit = null, palBefore = null;
