@@ -873,12 +873,7 @@ fn preview(a: &[String]) -> i32 {
         hs.push(std::thread::spawn(move || loop {
             let Some(i) = queue.lock().unwrap().pop_front() else { return };
             let Some(mut t) = ts.lock().unwrap()[i].take() else { continue };
-            if service != "apple" {
-                let yt = service == "youtube";
-                if !sources::enrich_deezer(&mut t, yt) {
-                    sources::enrich_search(&mut t, yt);
-                }
-            }
+            sources::enrich(&mut t, &service);
             let r = if t.ytid.is_empty() {
                 sources::match_youtube(&t)
             } else {
@@ -1195,7 +1190,7 @@ fn menu_settings(link: &Link, st: &Sty) {
         let Some(a) = ask(&format!("\n{} ", st.b("Change which one? (Enter: back)"))) else { return };
         let change = match a.as_str() {
             "1" => {
-                let q = ["", "320", "192", "128"];
+                let q = ["", "192", "128"];
                 let i = q.iter().position(|x| *x == s.quality).unwrap_or(0);
                 json!({"quality": q[(i + 1) % q.len()]})
             }

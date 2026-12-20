@@ -420,3 +420,12 @@ fn ui_scripts_parse() {
     }
     assert!(n >= 2);
 }
+
+#[test]
+fn loud_songs_are_turned_down() {
+    use crate::sync::turn_down;
+    assert_eq!(turn_down(2.0), 3.5);
+    assert_eq!(turn_down(-1.5), 0.0);
+    assert_eq!(turn_down(-20.0), 0.0); // quiet songs stay as they are
+    assert_eq!(turn_down(f64::NEG_INFINITY), 0.0); // silence
+}

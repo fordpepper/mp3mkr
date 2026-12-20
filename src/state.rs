@@ -303,6 +303,12 @@ pub struct MEntry {
     /// the song search version that found it (0: before 2.1)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub m: i64,
+    /// the cover rules it was saved with (0: before 4.0, the cover may be another record's)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub c: i64,
+    /// how the sound was made (0: before 4.0, V0 without room for loud parts)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub q: i64,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -338,6 +344,8 @@ pub struct Track {
     pub dur_ms: i64,
     pub explicit: bool,
     pub cover: String,
+    /// the cover (and, from YouTube Music, names and record) is the service's own for this song
+    pub exact: bool,
     pub ytid: String,
     pub index: usize,
     pub err: String,

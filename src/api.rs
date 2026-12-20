@@ -80,6 +80,21 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             });
             Ok(None)
         }
+        "/api/renew" => {
+            let id = bstr(b, "id");
+            {
+                let mut c = cfg();
+                let p = c.find(&id).ok_or("unknown playlist")?;
+                if !p.state.is_empty() {
+                    return Err("wait until the playlist is ready".into());
+                }
+                p.state = "syncing".into();
+            }
+            sync::RENEW.lock().unwrap().insert(id.clone());
+            push_state();
+            std::thread::spawn(move || sync::sync_playlist(&id));
+            Ok(None)
+        }
         "/api/pickdir" => {
             if server_mode() {
                 return Ok(Some(json!({"ok": false}))); // no window on the server: the page's own folder browser
@@ -296,10 +311,12 @@ fn tracks(b: &Body) -> Result<Value, String> {
     let id = bstr(b, "id");
     let p = cfg().playlists.iter().find(|p| p.id == id).cloned().ok_or("unknown playlist")?;
     let mut rows = Vec::new();
+    let mut old = 0;
     let dir = p.folder();
     if let Some(dir) = &dir {
         let man = sync::load_manifest(dir);
         let on_disk = |f: &str| dir.join(f).exists(); // only files really there
+        old = man.tracks.values().filter(|e| sync::old_sound(dir, e)).count();
         let mut seen = std::collections::HashSet::new();
         for tid in &man.order {
             if let Some(e) = man.tracks.get(tid) {
@@ -317,7 +334,7 @@ fn tracks(b: &Body) -> Result<Value, String> {
     }
     Ok(json!({
         "tracks": if rows.is_empty() { Value::Null } else { Value::Array(rows) },
-        "pending": p.pending, "gone": p.gone, "failed": p.failed,
+        "pending": p.pending, "gone": p.gone, "failed": p.failed, "oldSound": old,
         "path": dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
     }))
 }

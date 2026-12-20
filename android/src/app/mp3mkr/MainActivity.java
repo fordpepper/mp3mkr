@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         bars(night);
         web = new WebView(this);
-        web.setBackgroundColor(night ? 0xff09090a : 0xfff6f6f7);
+        web.setBackgroundColor(night ? 0xff191919 : 0xffffffff);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
     /** Status and navigation bar colours follow the page's theme. */
     private void bars(boolean dark) {
         Window w = getWindow();
-        int bg = dark ? 0xff09090a : 0xfff6f6f7;
+        int bg = dark ? 0xff191919 : 0xffffffff;
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
         int f = 0;
@@ -176,13 +176,13 @@ public class MainActivity extends Activity {
     }
 
     private static String splash(boolean dark) {
-        String bg = dark ? "#09090a" : "#f6f6f7", fg = dark ? "#f3f3f4" : "#121214", in = dark ? "#09090a" : "#fff";
+        String bg = dark ? "#191919" : "#fff", fg = dark ? "#f1f1f1" : "#1a1a1a", in = dark ? "#191919" : "#fff";
         return "<html><body style='margin:0;height:100vh;display:grid;place-items:center;background:" + bg + "'>"
                 + "<div style='width:64px;height:64px;border-radius:18px;background:" + fg + ";display:flex;align-items:flex-end;justify-content:center;gap:6px;padding-bottom:17px;box-sizing:border-box'>"
-                + "<i style='width:7px;height:28px;border-radius:4px;background:" + in + ";transform-origin:bottom;animation:e 1s ease-in-out infinite'></i>"
-                + "<i style='width:7px;height:28px;border-radius:4px;background:" + in + ";transform-origin:bottom;animation:e 1s -.35s ease-in-out infinite'></i>"
-                + "<i style='width:7px;height:28px;border-radius:4px;background:" + in + ";transform-origin:bottom;animation:e 1s -.7s ease-in-out infinite'></i>"
-                + "</div><style>@keyframes e{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}</style></body></html>";
+                + "<i style='width:7px;height:22px;border-radius:4px;background:" + in + "'></i>"
+                + "<i style='width:7px;height:34px;border-radius:4px;background:" + in + "'></i>"
+                + "<i style='width:7px;height:26px;border-radius:4px;background:" + in + "'></i>"
+                + "</div></body></html>";
     }
 
     /** Called from the page (window.mp3mkrApp). */

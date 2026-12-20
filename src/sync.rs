@@ -141,7 +141,8 @@ pub fn check_playlist(id: &str) {
     let pp = c.find(id).unwrap();
     let dir = pp.folder().unwrap();
     let man = load_manifest(&dir);
-    let (added, removed) = diff(&dir, &f.tracks, &man);
+    let (added, mut removed) = diff(&dir, &f.tracks, &man);
+    removed.retain(|id| !f.lost.contains(id));
     pp.added = added.len() as i64;
     pp.removed = removed.len() as i64;
     pp.pending = list_or_none(added.iter().take(100).map(|t| format!("{} - {}", t.artist, t.title)).collect());
@@ -188,15 +189,19 @@ pub struct Job {
     pub ok: AtomicBool,
     /// a song already there, found by an older search (its YouTube id): looked at again
     pub old: String,
+    /// the same upload once more, for the better sound
+    pub renew: bool,
     /// other good uploads of the song, best first: tried when YouTube refuses one
     pub alts: Mutex<Vec<String>>,
 }
 
 impl Job {
     fn new(t: Track, old: String) -> Arc<Job> {
-        Arc::new(Job { t: Mutex::new(t), ok: AtomicBool::new(false), old, alts: Mutex::new(Vec::new()) })
+        Arc::new(Job { t: Mutex::new(t), ok: AtomicBool::new(false), old, renew: false, alts: Mutex::new(Vec::new()) })
     }
 }
+
+const CUT_OFF: &str = "the connection to YouTube broke off";
 
 /// yt-dlp's message, said plainly where it is a known one.
 fn plain_error(msg: &str) -> String {
@@ -212,6 +217,9 @@ fn plain_error(msg: &str) -> String {
     }
     if m.contains("http error 403") {
         return "YouTube refused the download for a moment (HTTP 403)".into();
+    }
+    if m.contains("timed out") || m.contains("connection reset") || m.contains("name resolution") || m.contains("getaddrinfo") {
+        return format!("{CUT_OFF}. Sync again to retry");
     }
     // the advice about cookies does not apply to mp3mkr
     match msg.find(" Use --cookies") {
@@ -476,9 +484,11 @@ fn sync_inner(id: &str) {
     }
     let mut man = load_manifest(&dir);
     man.url = p.url.clone();
-    let (added, removed) = diff(&dir, &f.tracks, &man);
+    let (added, mut removed) = diff(&dir, &f.tracks, &man);
+    removed.retain(|id| !f.lost.contains(id)); // taken off the service: the copy is all that is left
+    let renew = RENEW.lock().unwrap().remove(id);
     logf!("Syncing {}: {} new, {} removed", f.name, added.len(), removed.len());
-    if added.is_empty() && removed.is_empty() {
+    if added.is_empty() && removed.is_empty() && !renew {
         toast(&format!("{}: all {} songs are there", f.name, f.tracks.len()));
     }
     let keep = cur().keep_removed;
@@ -512,7 +522,7 @@ fn sync_inner(id: &str) {
     // may find the studio version where an older one took a live or cover version)
     let new_ids: HashSet<String> = added.iter().map(|t| t.id.clone()).collect();
     let mut recheck: Vec<(Track, String)> = Vec::new();
-    if p.service != "youtube" {
+    if p.service != "youtube" && !renew {
         let mut seen = HashSet::new();
         for t in &f.tracks {
             if new_ids.contains(&t.id) || !seen.insert(t.id.clone()) {
@@ -524,6 +534,26 @@ fn sync_inner(id: &str) {
                 }
             }
         }
+    }
+
+    // asked for: the songs saved before the sound got better, once more
+    let mut again: Vec<Arc<Job>> = Vec::new();
+    if renew {
+        let mut seen = HashSet::new();
+        for t in &f.tracks {
+            if let Some(e) = man.tracks.get(&t.id) {
+                if !new_ids.contains(&t.id) && old_sound(&dir, e) && seen.insert(t.id.clone()) {
+                    again.push(Arc::new(Job {
+                        t: Mutex::new(Track { ytid: e.yt.clone(), ..t.clone() }),
+                        ok: AtomicBool::new(false),
+                        old: e.yt.clone(),
+                        renew: true,
+                        alts: Mutex::new(Vec::new()),
+                    }));
+                }
+            }
+        }
+        logf!("{} song(s) are downloaded again for the better sound", again.len());
     }
 
     let r = Arc::new(SyncRun {
@@ -553,10 +583,11 @@ fn sync_inner(id: &str) {
         resume: Condvar::new(),
     });
     register(&r);
-    if !added.is_empty() || !recheck.is_empty() {
+    if !added.is_empty() || !recheck.is_empty() || !again.is_empty() {
         let n_new = added.len();
         let mut todo: Vec<Arc<Job>> = added.into_iter().map(|t| Job::new(t, String::new())).collect();
         let n_old = recheck.len();
+        todo.extend(again);
         todo.extend(recheck.into_iter().map(|(t, old)| Job::new(t, old)));
         if n_old > 0 {
             logf!(
@@ -606,18 +637,38 @@ fn sync_inner(id: &str) {
                 r.lock().retries = true;
                 failed = download_all(&r, &failed, 2);
             }
+            // a server of YouTube's that cannot be reached from here: asking again often
+            // gives another one
+            for _ in 0..3 {
+                let (cut, rest): (Vec<_>, Vec<_>) = failed.into_iter().partition(|j| j.t.lock().unwrap().err.contains(CUT_OFF));
+                failed = rest;
+                if cut.is_empty() || quitting() {
+                    failed.extend(cut);
+                    break;
+                }
+                logf!("  asking YouTube for another server for {} song(s)…", cut.len());
+                std::thread::sleep(Duration::from_secs(3));
+                failed.extend(download_all(&r, &cut, 2));
+            }
             stop.store(true, Ordering::SeqCst);
             let _ = std::fs::remove_dir_all(&tmp);
+            let mut kept = 0;
             for j in failed {
                 let t = j.t.lock().unwrap();
                 if !j.old.is_empty() {
                     // the song that was there stays; it is looked at again next time
-                    logf!("  kept the older version of {} - {} (the better one failed: {})", t.artist, t.title, t.err);
+                    logf!("  kept the older file of {} - {} (the new one failed: {})", t.artist, t.title, t.err);
+                    if j.renew {
+                        kept += 1;
+                    }
                     continue;
                 }
                 let line = format!("{} - {}: {}", t.artist, t.title, t.err);
                 logf!("  ✗ {} - {}: {}", t.artist, t.title, t.err);
                 r.lock().failed.push(line);
+            }
+            if kept > 0 {
+                toast(&format!("{kept} song(s) could not be downloaded again. The older files are still there"));
             }
         }
     }
@@ -682,7 +733,7 @@ pub fn fmt_dur(d: Duration) -> String {
 pub fn quality_text() -> String {
     let q = cur().quality;
     if q.is_empty() {
-        "best MP3 quality, V0".into()
+        "best MP3 quality, 320 kbit/s".into()
     } else {
         format!("{q} kbit/s MP3")
     }
@@ -771,13 +822,8 @@ fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Jo
             }
             r.wait_resume();
             let mut t = j.t.lock().unwrap().clone();
-            if service != "apple" {
-                let yt = service == "youtube";
-                if !sources::enrich_deezer(&mut t, yt) {
-                    sources::enrich_search(&mut t, yt);
-                }
-            }
-            if !j.old.is_empty() {
+            sources::enrich(&mut t, &service);
+            if !j.old.is_empty() && !j.renew {
                 recheck_one(&r, &j, t);
                 set_state(&r.id, |p| p.done += 1);
                 continue;
@@ -1015,8 +1061,10 @@ fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSe
             "--no-warnings",
             "-i",
             "--no-part",
+            "--socket-timeout",
+            "12",
             "--retries",
-            "5",
+            "1",
             "--fragment-retries",
             "5",
             "--newline",
@@ -1202,6 +1250,8 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
                     yt: t.ytid.clone(),
                     tagged: true,
                     m: sources::MATCHER,
+                    c: crate::covers::RULES,
+                    q: SOUND,
                     ..Default::default()
                 };
                 merge_meta(&mut e, &t);
@@ -1219,7 +1269,41 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
     r.publish(&name);
 }
 
-/// MP3 (V0 or the chosen bit rate) with ID3v2.3 tags and a square baseline JPEG cover.
+/// How the sound is made now. Files with a lower number were made with less care.
+pub const SOUND: i64 = 1;
+
+/// Playlists whose older files are to be downloaded again with their next sync.
+pub static RENEW: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// A file that would sound better if it was made again.
+pub fn old_sound(dir: &Path, e: &MEntry) -> bool {
+    e.q < SOUND && !e.yt.is_empty() && dir.join(&e.file).is_file()
+}
+
+/// The loudest point of a file in dB (0 = the most an MP3 player can play).
+fn peak_db(audio: &Path) -> Option<f64> {
+    let a: Vec<String> = [
+        "-hide_banner", "-loglevel", "error", "-nostdin", "-i", &audio.to_string_lossy(), "-map", "0:a:0", "-af",
+        "astats=metadata=1:measure_perchannel=none:measure_overall=Peak_level,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-",
+        "-f", "null", "-",
+    ]
+    .map(String::from)
+    .to_vec();
+    let out = tools::run_tool(&tools::ffmpeg(), &a).ok()?;
+    String::from_utf8_lossy(&out).lines().rev().find_map(|l| l.split_once("Peak_level=")?.1.trim().parse().ok())
+}
+
+/// How many dB to turn a song down so that its loudest points fit. YouTube's
+/// sound goes above the limit in loud songs; cut off there, it crackles.
+pub fn turn_down(peak: f64) -> f64 {
+    if peak.is_finite() {
+        (peak + 1.5).clamp(0.0, 12.0)
+    } else {
+        0.0
+    }
+}
+
+/// MP3 (320 kbit/s or the chosen bit rate) with ID3v2.3 tags and a square baseline JPEG cover.
 pub fn encode_mp3(t: &Track, audio: &Path, cover: Option<&Path>, out: &Path, tag: &str) -> Result<(), String> {
     let st = cur();
     let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"].map(String::from).to_vec();
@@ -1253,11 +1337,14 @@ pub fn encode_mp3(t: &Track, audio: &Path, cover: Option<&Path>, out: &Path, tag
     } else {
         a.extend(["-map", "0:a:0"].map(String::from));
     }
-    if st.quality.is_empty() {
-        a.extend(["-c:a", "libmp3lame", "-q:a", "0"].map(String::from));
-    } else {
-        a.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), format!("{}k", st.quality)]);
+    // the sound was already made smaller once, so "best" spends all an MP3 can:
+    // V0 added about 5 dB more noise
+    let rate = if st.quality.is_empty() { "320" } else { st.quality.as_str() };
+    let down = peak_db(audio).map(turn_down).unwrap_or(0.0);
+    if down > 0.05 {
+        a.extend(["-af".into(), format!("volume=-{down:.2}dB:precision=float")]);
     }
+    a.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), format!("{rate}k")]);
     a.extend(["-ar", "44100", "-map_metadata", "-1", "-id3v2_version", "3", "-write_id3v1", "1"].map(String::from));
     let mut meta = |k: &str, v: &str| {
         if !v.is_empty() {

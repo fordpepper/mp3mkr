@@ -11,22 +11,23 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Songs removed from the playlist are removed from the folder (can be turned off).
 - File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick;
-  folders can be changed any time in *Settings → Folders* and the songs move along.
-- The top of the page shows six random covers of the ten songs saved last; the rest of the
-  screen is a moving wall of all the others. No cover is shown twice. Tap one to find its song.
-- The song list shows every cover and can be searched.
-- A song that could not get its cover gets one later, when its playlist is checked.
-- Light or dark, ten colour palettes in the ⋯ menu, and one made from the six covers. Press **+**
-  there to make your own from two colours (click it again to change or delete it). Every
-  colour on the page comes from the palette.
-- Downloads can be paused and resumed. *Logs* shows every step in detail.
+  folders can be changed any time in *Settings* and the songs move along.
+- Covers, names and albums are the ones the service shows for that very song. Songs saved by
+  a version before 4.0 get the right cover by themselves the next time their playlist is checked.
+- MP3s are made with 320 kbit/s, and loud songs are turned down just enough that nothing
+  crackles. Files from before 4.0 were made with more noise: *Download again* on the
+  playlist's page replaces them.
+- A song that is taken off YouTube stays in your folder.
+- A plain page: one playlist, its songs and one button. Nothing on it moves. Light or dark,
+  with ten colour palettes, one made from your newest covers, and your own.
+- The song list shows every cover and can be searched. Downloads can be paused.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 - Written in Rust: it uses about 3 MB of memory while it waits.
 
 ![mp3mkr](docs/screenshot.jpg)
 
-<img src="docs/phone.jpg" alt="mp3mkr on a phone" width="300"> <img src="docs/songs.jpg" alt="The song list with covers and search" width="300">
+<img src="docs/phone.jpg" alt="mp3mkr on a phone" width="300"> <img src="docs/songs.jpg" alt="Several playlists on a phone" width="300">
 
 ## Download
 
@@ -98,7 +99,7 @@ in the same network. Songs are saved on the server. The server has its own port 
 and its own playlists and settings, so it can run next to the normal app.
 
 - **Stop it:** Ctrl+C, `./mp3mkr-linux-server -stop` from another terminal, or
-  *Stop server* in the page's menu.
+  *Stop the server* in the page's settings.
 - **Other devices cannot connect?** A firewall blocks them. With firewalld:
   `sudo firewall-cmd --permanent --add-port=47824/tcp && sudo firewall-cmd --reload`;
   with ufw: `sudo ufw allow 47824/tcp`.
@@ -128,4 +129,4 @@ Android also needs the Android SDK build tools and NDK (see `android/build-apk.s
 `cargo test` runs the tests.
 
 Downloading from YouTube may break YouTube's terms of service; use it for music you own or are allowed to copy.
-Fonts: [Geist](https://github.com/vercel/geist-font), SIL Open Font License (`fonts/LICENSE-OFL.txt`).
+Font: [Onest](https://github.com/googlefonts/onest), SIL Open Font License (`fonts/LICENSE-OFL.txt`).
