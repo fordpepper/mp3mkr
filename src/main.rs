@@ -9,6 +9,7 @@ pub mod api;
 pub mod covers;
 pub mod http;
 pub mod icon;
+mod lost;
 pub mod moves;
 pub mod names;
 pub mod net;

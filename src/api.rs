@@ -32,6 +32,7 @@ pub fn snapshot() -> Value {
         "server": server_mode(),
         "terminal": crate::terminal_host(),
         "autoWorkers": crate::state::auto_workers(),
+        "lost": crate::lost::count(),
         "covers": crate::covers::CHANGED.load(Ordering::SeqCst),
     })
 }
@@ -48,12 +49,15 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             let list: Vec<String> = cfg()
                 .playlists
                 .iter()
-                .filter(|p| (id.is_empty() || p.id == id) && (force || p.checked.since() > Duration::from_secs(60)))
+                .filter(|p| (id.is_empty() || p.id == id) && (force || p.checked.since() > Duration::from_secs(60) || !sync::LISTS.lock().unwrap().contains_key(&p.id)))
                 .map(|p| p.id.clone())
                 .collect();
             std::thread::spawn(move || {
                 for id in list {
                     sync::check_playlist(&id);
+                    if force {
+                        tell_downloads(&id);
+                    }
                 }
             });
             Ok(None)
@@ -307,6 +311,75 @@ fn log_settings_change(old: &Settings, new: &Settings) {
     }
 }
 
+/// Says how many of a playlist's songs are there, after a check that was asked for.
+fn tell_downloads(id: &str) {
+    let Some(p) = cfg().playlists.iter().find(|p| p.id == id).cloned() else { return };
+    if p.error.is_empty() && p.state.is_empty() {
+        let here = p.total - p.added;
+        let mut s = match p.added {
+            0 => format!("{}: all {} songs are downloaded", p.name, p.total),
+            n => format!("{}: {here} of {} songs are downloaded, {n} not", p.name, p.total),
+        };
+        let lost = sync::LISTS.lock().unwrap().get(id).map_or(0, |l| l.1.len());
+        if lost > 0 {
+            s += &format!(". {lost} {} taken off {}", if lost == 1 { "was" } else { "were" }, svc_name(&p.service));
+        }
+        toast(&s);
+    }
+}
+
+/// Every song of a playlist in its order: "file" when it is downloaded, "why" when it
+/// failed, "lost" when the service took it away (those come last).
+fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
+    let man = dir.map(sync::load_manifest).unwrap_or_default();
+    let here = |e: &MEntry| dir.map(|d| sync::on_disk(&d.join(&e.file))).unwrap_or(false);
+    let failed = p.failed.clone().unwrap_or_default();
+    let why = |artist: &str, title: &str| {
+        let label = format!("{artist} - {title}: ");
+        let f = failed.iter().find_map(|f| f.strip_prefix(&label)).or_else(|| failed.iter().find(|f| f.contains(title)).and_then(|f| f.split_once(": ")).map(|x| x.1));
+        f.unwrap_or("").trim_start_matches("download: ").to_string()
+    };
+    let saved = |e: &MEntry| json!({"title": e.title, "artist": e.artist, "dur": e.dur, "file": e.file});
+    let missing = |title: &str, artist: &str, dur: i64| json!({"title": title, "artist": artist, "dur": dur, "why": why(artist, title)});
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let list = sync::LISTS.lock().unwrap().get(&p.id).cloned();
+    if let Some((list, _)) = &list {
+        for (id, title, artist, dur) in list {
+            seen.insert(id.clone());
+            out.push(match man.tracks.get(id).filter(|e| here(e)) {
+                Some(e) => saved(e),
+                None => missing(title, artist, *dur),
+            });
+        }
+    }
+    // not read since the start: what was saved, then what was missing the last time.
+    // Also songs the service took away: their files stay
+    for id in man.order.iter().chain(man.tracks.keys()) {
+        if let Some(e) = man.tracks.get(id).filter(|e| seen.insert(id.clone()) && here(e)) {
+            let mut x = saved(e);
+            if list.as_ref().is_some_and(|l| !l.1.contains(id)) {
+                x["why"] = json!("left the playlist");
+            }
+            out.push(x);
+        }
+    }
+    if let Some((_, lost)) = &list {
+        for id in lost.iter().filter(|i| !seen.contains(*i)) {
+            let x = crate::lost::get(id).unwrap_or_default();
+            let title = if x.title.is_empty() { format!("youtu.be/{id}") } else { x.title };
+            let why = if x.why.is_empty() { format!("taken off {}", svc_name(&p.service)) } else { x.why };
+            out.push(json!({"title": title, "artist": x.artist, "dur": 0, "why": why, "lost": true}));
+        }
+    } else {
+        for x in p.pending.iter().flatten() {
+            let (artist, title) = x.split_once(" - ").unwrap_or(("", x));
+            out.push(missing(title, artist, 0));
+        }
+    }
+    out
+}
+
 fn tracks(b: &Body) -> Result<Value, String> {
     let id = bstr(b, "id");
     let p = cfg().playlists.iter().find(|p| p.id == id).cloned().ok_or("unknown playlist")?;
@@ -333,6 +406,7 @@ fn tracks(b: &Body) -> Result<Value, String> {
         }
     }
     Ok(json!({
+        "all": all_songs(&p, dir.as_deref()),
         "tracks": if rows.is_empty() { Value::Null } else { Value::Array(rows) },
         "pending": p.pending, "gone": p.gone, "failed": p.failed, "oldSound": old,
         "path": dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),

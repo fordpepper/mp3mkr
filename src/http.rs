@@ -14,10 +14,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 static UI_HTML: &[u8] = include_bytes!("../ui.html");
-static FONTS: [(&str, &[u8]); 3] = [
-    ("onest-latin.woff2", include_bytes!("../fonts/onest-latin.woff2")),
-    ("onest-latin-ext.woff2", include_bytes!("../fonts/onest-latin-ext.woff2")),
-    ("onest-cyrillic.woff2", include_bytes!("../fonts/onest-cyrillic.woff2")),
+static FONTS: [(&str, &[u8]); 2] = [
+    ("adwaita-mono-regular.woff2", include_bytes!("../fonts/adwaita-mono-regular.woff2")),
+    ("adwaita-mono-bold.woff2", include_bytes!("../fonts/adwaita-mono-bold.woff2")),
 ];
 
 /// Identifies this build, so starting a different version can replace a running one.

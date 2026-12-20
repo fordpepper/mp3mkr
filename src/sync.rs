@@ -88,14 +88,30 @@ pub fn diff(dir: &Path, tracks: &[Track], man: &Manifest) -> (Vec<Track>, Vec<St
         want.insert(t.id.clone());
         match man.tracks.get(&t.id) {
             None => added.push(t.clone()),
-            Some(e) => match std::fs::metadata(dir.join(&e.file)) {
-                Ok(st) if st.len() >= 16 << 10 => {}
-                _ => added.push(t.clone()), // an MP3 is never this small
-            },
+            Some(e) if on_disk(&dir.join(&e.file)) => {}
+            Some(_) => added.push(t.clone()),
         }
     }
     let removed = man.tracks.keys().filter(|id| !want.contains(*id)).cloned().collect();
     (added, removed)
+}
+
+/// Whether a song's file is really there (an MP3 is never this small otherwise).
+pub fn on_disk(path: &Path) -> bool {
+    std::fs::metadata(path).map(|m| m.len() >= 16 << 10).unwrap_or(false)
+}
+
+/// A song of a playlist as it was read last: id, title, artist, seconds.
+pub type Listed = (String, String, String, i64);
+/// Every playlist's songs in their order, since the last time it was read.
+/// Second: the ids of those the service took away.
+pub static LISTS: LazyLock<Mutex<HashMap<String, (Vec<Listed>, Vec<String>)>>> = LazyLock::new(Default::default);
+
+fn remember(id: &str, f: &sources::Fetched) {
+    let l = f.tracks.iter().map(|t| (t.id.clone(), t.title.clone(), t.artist.clone(), t.dur_ms / 1000)).collect();
+    let lost: Vec<String> = f.lost.iter().cloned().collect();
+    LISTS.lock().unwrap().insert(id.to_string(), (l, lost.clone()));
+    crate::lost::look_up(lost);
 }
 
 fn playlist(id: &str) -> Option<Playlist> {
@@ -132,6 +148,7 @@ pub fn check_playlist(id: &str) {
         }
         Ok(f) => f,
     };
+    remember(id, &f);
     pp.error.clear();
     pp.name = f.name.clone();
     pp.cover = f.cover.clone();
@@ -458,6 +475,7 @@ fn sync_inner(id: &str) {
             return;
         }
     };
+    remember(id, &f);
     let dir = {
         let mut c = cfg();
         let Some(pp) = c.find(id) else { return };

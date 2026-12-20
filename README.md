@@ -17,10 +17,15 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - MP3s are made with 320 kbit/s, and loud songs are turned down just enough that nothing
   crackles. Files from before 4.0 were made with more noise: *Download again* on the
   playlist's page replaces them.
-- A song that is taken off YouTube stays in your folder.
-- A plain page: one playlist, its songs and one button. Nothing on it moves. Light or dark,
-  with ten colour palettes, one made from your newest covers, and your own.
-- The song list shows every cover and can be searched. Downloads can be paused.
+- A song that is taken off YouTube stays in your folder. Songs that were gone before they could
+  be downloaded are listed by name, with the reason YouTube gives. Their names come from the
+  Internet Archive, which is asked for the video's number.
+- *Check downloads* looks which songs are really there. The list shows every song of the
+  playlist: `[x]` downloaded, `[ ]` not yet, `[!]` failed, `[-]` taken off YouTube.
+- The page looks like a terminal and has a prompt that takes links and commands (type `help`),
+  but every command is a button too. Nothing on it moves. Dark or light, with eleven colour
+  palettes, one made from your newest covers, and your own.
+- The song list can be searched. Downloads can be paused.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 - Written in Rust: it uses about 3 MB of memory while it waits.
@@ -64,19 +69,23 @@ How to start them:
 
 The `terminal-lite` files run only in the terminal (on Linux and macOS: `chmod +x` it
 first). Started without anything after it, it shows one screen: paste a playlist link and
-press Enter. It is used with the keyboard only.
+press Enter. It is used with the keyboard only and can do everything the page can.
 
-![mp3mkr in the terminal](docs/terminal.png)
+![mp3mkr in the terminal](docs/terminal.png) ![A playlist's songs](docs/terminal-songs.png)
 
 | Key | What it does |
 |-----|--------------|
-| Tab, ↑ ↓ | move between the link, the playlists, the settings and the path |
-| Enter | on the link: download it, or sync everything when it is empty; on a playlist: sync it |
-| ← → | change a setting (or type the choice, like `192`) |
-| Del, twice | stop syncing a playlist; its songs stay |
-| Esc, Ctrl+C | quit (Esc clears a typed link first) |
+| Tab, ↑ ↓ | move from row to row, and through the songs (also Page Up/Down, Home, End) |
+| Enter | on the link: download it, or sync everything when it is empty; on a playlist: open it; on *sync*, *check* and so on: run it |
+| ← → | pick what to run, or change a setting (or type the choice, like `192`) |
+| Esc | back to the first page; there it quits |
+| Ctrl+C | quit |
 
-*Path* is where new playlists are saved. Everything else stays as set in the app.
+A playlist's page has sync, check, redo (songs from older versions again, for the better sound),
+open, remove, delete, its folder and the list of its songs. *Settings* has the automatic
+checks (every so many minutes, at a time of day), what happens with changes, sound quality,
+covers, downloads at once and file names. With *when closed: keep checking*, a copy without a
+screen goes on after you quit; `stop` ends it.
 
 Commands for scripts and servers:
 
@@ -136,4 +145,4 @@ Android also needs the Android SDK build tools and NDK (see `android/build-apk.s
 `cargo test` runs the tests.
 
 Downloading from YouTube may break YouTube's terms of service; use it for music you own or are allowed to copy.
-Font: [Onest](https://github.com/googlefonts/onest), SIL Open Font License (`fonts/LICENSE-OFL.txt`).
+Font: [Adwaita Mono](https://gitlab.gnome.org/GNOME/adwaita-fonts), SIL Open Font License (`fonts/LICENSE-OFL.txt`).

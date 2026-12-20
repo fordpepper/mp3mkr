@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -35,10 +34,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        bars(night);
+        bars(true); // like a terminal; the page says when light was chosen
         web = new WebView(this);
-        web.setBackgroundColor(night ? 0xff191919 : 0xffffffff);
+        web.setBackgroundColor(0xff1d1d20);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -52,7 +50,7 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient());
-        web.loadData(splash(night), "text/html", "utf-8");
+        web.loadData(splash(), "text/html", "utf-8");
         setContentView(web);
         pendingAdd = sharedLink(getIntent());
         askPermissions();
@@ -70,8 +68,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (loaded && !SyncService.running()) { // mp3mkr stopped while out of sight: start it again
             loaded = false;
-            boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            web.loadData(splash(night), "text/html", "utf-8");
+            web.loadData(splash(), "text/html", "utf-8");
         }
         if (loaded) web.evaluateJavascript("window.appShown && appShown()", null);
         else if (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) startAndLoad();
@@ -166,7 +163,7 @@ public class MainActivity extends Activity {
     /** Status and navigation bar colours follow the page's theme. */
     private void bars(boolean dark) {
         Window w = getWindow();
-        int bg = dark ? 0xff191919 : 0xffffffff;
+        int bg = dark ? 0xff1d1d20 : 0xffffffff;
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
         int f = 0;
@@ -175,13 +172,13 @@ public class MainActivity extends Activity {
         if (web != null) web.setBackgroundColor(bg);
     }
 
-    private static String splash(boolean dark) {
-        String bg = dark ? "#191919" : "#fff", fg = dark ? "#f1f1f1" : "#1a1a1a", in = dark ? "#191919" : "#fff";
+    private static String splash() {
+        String bg = "rgb(29,29,32)", fg = "rgb(23,147,209)", in = "black"; // loadData stops at a #
         return "<html><body style='margin:0;height:100vh;display:grid;place-items:center;background:" + bg + "'>"
-                + "<div style='width:64px;height:64px;border-radius:18px;background:" + fg + ";display:flex;align-items:flex-end;justify-content:center;gap:6px;padding-bottom:17px;box-sizing:border-box'>"
-                + "<i style='width:7px;height:22px;border-radius:4px;background:" + in + "'></i>"
-                + "<i style='width:7px;height:34px;border-radius:4px;background:" + in + "'></i>"
-                + "<i style='width:7px;height:26px;border-radius:4px;background:" + in + "'></i>"
+                + "<div style='width:64px;height:64px;background:" + fg + ";display:flex;align-items:flex-end;justify-content:center;gap:6px;padding-bottom:17px;box-sizing:border-box'>"
+                + "<i style='width:7px;height:22px;background:" + in + "'></i>"
+                + "<i style='width:7px;height:34px;background:" + in + "'></i>"
+                + "<i style='width:7px;height:26px;background:" + in + "'></i>"
                 + "</div></body></html>";
     }
 
