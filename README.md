@@ -45,7 +45,7 @@ sorted by system:
   JavaScript runtime) is built in, so it is big (80–95 MB) and works without downloads.
 - **Web lite** is the same in 2–4 MB: it downloads the tools into the temp folder when it
   starts (RAM on many Linux systems), and the system clears them again.
-- **Terminal lite** runs only in the terminal (about 4 MB) with a simple numbered menu,
+- **Terminal lite** runs only in the terminal (about 4 MB) with one screen for the keyboard,
   and gets the tools like web lite.
 - **Android:** open the APK on the phone and allow installing. Share a playlist to
   mp3mkr to add it. Everything is built in.
@@ -63,13 +63,20 @@ How to start them:
 ## Terminal version
 
 The `terminal-lite` files run only in the terminal (on Linux and macOS: `chmod +x` it
-first). Started without anything after it, it shows a short numbered menu: type a
-number and press Enter. You can also just paste a playlist link.
+first). Started without anything after it, it shows one screen: paste a playlist link and
+press Enter. It is used with the keyboard only.
 
 ![mp3mkr in the terminal](docs/terminal.png)
 
-Settings has only four things: sound quality, explicit versions, deleting songs that
-leave a playlist, and file names. Everything else stays as set in the app.
+| Key | What it does |
+|-----|--------------|
+| Tab, ↑ ↓ | move between the link, the playlists, the settings and the path |
+| Enter | on the link: download it, or sync everything when it is empty; on a playlist: sync it |
+| ← → | change a setting (or type the choice, like `192`) |
+| Del, twice | stop syncing a playlist; its songs stay |
+| Esc, Ctrl+C | quit (Esc clears a typed link first) |
+
+*Path* is where new playlists are saved. Everything else stays as set in the app.
 
 Commands for scripts and servers:
 

@@ -1,13 +1,12 @@
-//! The terminal version: a numbered menu (type a number, it does that), and
-//! commands for scripts (`list`, `add`, `sync`, …). It runs mp3mkr itself, or
-//! drives the copy that is already running on this computer.
+//! The terminal version: one screen used with the keyboard, and commands for
+//! scripts (`list`, `add`, `sync`, …). It runs mp3mkr itself, or drives the
+//! copy that is already running on this computer.
 
-use crate::names::{expand_name, NameInfo};
 use crate::sources;
 use crate::state::*;
 use crate::{APP_NAME, DEFAULT_PORT, VERSION};
 use serde_json::{json, Value};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -203,7 +202,7 @@ struct Opts {
 
 pub fn main(args: Vec<String>) -> i32 {
     LOG_STDERR.store(false, Ordering::SeqCst);
-    console_setup();
+    term::setup();
     crate::NO_BROWSER.store(true, Ordering::SeqCst);
     let mut o = Opts { port: DEFAULT_PORT };
     let mut rest = Vec::new();
@@ -261,7 +260,7 @@ pub fn main(args: Vec<String>) -> i32 {
                 eprintln!("Not a terminal: use a command, see {} help", exe_name());
                 return 2;
             }
-            menu(&link)
+            screen(&link)
         }
         "list" | "ls" => cmd_list(&link),
         "add" => cmd_add(&link, &rest),
@@ -329,7 +328,7 @@ fn help() -> i32 {
     let st = Sty::stdout();
     outln!(
         "{}  keeps playlists as tagged MP3 files\n\n\
-         {}\n  {e}                       a simple menu: type a number and it does that\n  \
+         {}\n  {e}                       the screen: link, playlists and settings\n  \
          {e} list                  playlists and whether they are up to date\n  \
          {e} add LINK [FOLDER]     add a playlist (-flat: no folder of its own, -sync: sync it now)\n  \
          {e} sync [NAME…|all]      download what is new, remove what is gone\n  \
@@ -441,16 +440,16 @@ impl Sty {
     }
     fn c(&self, code: &str, s: &str) -> String {
         if self.on {
-            format!("\x1b[{}m{s}\x1b[0m", style(code))
+            format!("\x1b[{code}m{s}\x1b[0m")
         } else {
             s.to_string()
         }
     }
     fn b(&self, s: &str) -> String {
-        self.c("1", s)
+        self.c(BOLD, s)
     }
     fn d(&self, s: &str) -> String {
-        self.c("2", s)
+        self.c(DIM, s)
     }
 }
 
@@ -459,10 +458,10 @@ fn status(p: &Playlist, spin: &str) -> (String, &'static str) {
     match p.state.as_str() {
         "syncing" => {
             let ph = if p.phase.is_empty() { "Syncing".to_string() } else { p.phase.clone() };
-            return (format!("{spin} {ph}"), CYAN);
+            return (format!("{spin} {ph}"), DIM);
         }
         "checking" => return (format!("{spin} Checking"), DIM),
-        "moving" => return (format!("{spin} Moving"), CYAN),
+        "moving" => return (format!("{spin} Moving"), DIM),
         _ => {}
     }
     if !p.error.is_empty() {
@@ -619,7 +618,7 @@ fn follow(link: &Link, ids: &[String], show_log: bool) -> Vec<Playlist> {
             if p.eta > 0 {
                 s += &format!(" · {} left", fmt_left(p.eta));
             }
-            outp!("\r\x1b[K{}", st.c(CYAN, &fit(&s, w - 1)));
+            outp!("\r\x1b[K{}", st.c(DIM, &fit(&s, w - 1)));
             status_on = true;
             let _ = std::io::stdout().flush();
         }
@@ -925,97 +924,68 @@ fn preview(a: &[String]) -> i32 {
 
 // ---------------------------------------------------------------- colours
 
+const BOLD: &str = "1";
 const DIM: &str = "2";
+const REV: &str = "7";
+const RED: &str = "31";
 const GREEN: &str = "32";
 const YELLOW: &str = "33";
-const RED: &str = "31";
-const CYAN: &str = "36";
-const ACCENT: &str = "1;36";
-const REV: &str = "7";
-/// Lines of boxes.
-const BORDER: &str = "90";
-/// The empty part of a progress bar.
-const TRACK: &str = "2;90";
-/// The chosen tab.
-const SEL: &str = "1;7;36";
 
-/// How many colours the terminal shows: 0 the basic 16, 1 256, 2 any.
-static COLORS: LazyLock<u8> = LazyLock::new(|| {
-    let env = |k: &str| std::env::var(k).unwrap_or_default();
-    // a light background: the basic colours read well on any
-    if let Some(bg) = env("COLORFGBG").rsplit(';').next() {
-        if matches!(bg, "7" | "15") {
-            return 0;
+// ---------------------------------------------------------------- the terminal itself
+
+/// Raw keyboard input and the window's size, per system.
+#[cfg(unix)]
+mod term {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Asked to end from outside (kill, the window closed).
+    pub static ENDED: AtomicBool = AtomicBool::new(false);
+
+    pub struct Raw(libc::termios);
+
+    extern "C" fn on_end(_: libc::c_int) {
+        ENDED.store(true, Ordering::SeqCst);
+    }
+
+    pub fn raw() -> Option<Raw> {
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut t) != 0 {
+                return None;
+            }
+            let old = t;
+            libc::cfmakeraw(&mut t);
+            if libc::tcsetattr(0, libc::TCSANOW, &t) != 0 {
+                return None;
+            }
+            for s in [libc::SIGTERM, libc::SIGHUP] {
+                libc::signal(s, on_end as extern "C" fn(libc::c_int) as libc::sighandler_t);
+            }
+            Some(Raw(old))
         }
     }
-    let ct = env("COLORTERM").to_lowercase();
-    let prog = env("TERM_PROGRAM");
-    if ct == "truecolor" || ct == "24bit" || std::env::var_os("WT_SESSION").is_some() || cfg!(windows)
-        || matches!(prog.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "ghostty" | "Hyper" | "Tabby")
-    {
-        2
-    } else if env("TERM").contains("256") || prog == "Apple_Terminal" {
-        1
-    } else {
-        0
-    }
-});
 
-/// The colours of a style, as the terminal shows them best.
-fn style(code: &str) -> &str {
-    match *COLORS {
-        2 => match code {
-            DIM => "38;2;128;132;142",
-            BORDER => "38;2;66;70;82",
-            TRACK => "38;2;50;53;62",
-            CYAN => "38;2;86;198;235",
-            ACCENT => "1;38;2;86;198;235",
-            GREEN => "38;2;74;212;122",
-            YELLOW => "38;2;242;184;64",
-            RED => "38;2;250;104;104",
-            REV => "38;2;226;228;234;48;2;52;56;68",
-            SEL => "1;38;2;12;14;18;48;2;86;198;235",
-            c => c,
-        },
-        1 => match code {
-            DIM => "38;5;245",
-            BORDER => "38;5;239",
-            TRACK => "38;5;237",
-            CYAN => "38;5;81",
-            ACCENT => "1;38;5;81",
-            GREEN => "38;5;78",
-            YELLOW => "38;5;214",
-            RED => "38;5;203",
-            REV => "38;5;254;48;5;238",
-            SEL => "1;38;5;16;48;5;81",
-            c => c,
-        },
-        _ => match code {
-            TRACK => "2",
-            c => c,
-        },
-    }
-}
-
-
-// ---------------------------------------------------------------- the menu
-
-/// The terminal's width, for the one live status line.
-fn term_width() -> usize {
-    #[cfg(unix)]
-    unsafe {
-        let mut ws: libc::winsize = std::mem::zeroed();
-        if libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_col > 0 {
-            return ws.ws_col as usize;
+    impl Drop for Raw {
+        fn drop(&mut self) {
+            unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.0) };
         }
     }
-    std::env::var("COLUMNS").ok().and_then(|v| v.parse().ok()).unwrap_or(80)
+
+    pub fn size() -> Option<(usize, usize)> {
+        unsafe {
+            let mut ws: libc::winsize = std::mem::zeroed();
+            (libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_col > 0).then(|| (ws.ws_col as usize, ws.ws_row as usize))
+        }
+    }
+
+    pub fn setup() {}
 }
 
-/// Windows: UTF-8 text and colours in the console window.
 #[cfg(windows)]
-fn console_setup() {
+mod term {
     use std::ffi::c_void;
+    use std::sync::atomic::AtomicBool;
+    pub static ENDED: AtomicBool = AtomicBool::new(false);
+
     #[link(name = "kernel32")]
     extern "system" {
         fn GetStdHandle(n: u32) -> *mut c_void;
@@ -1023,86 +993,58 @@ fn console_setup() {
         fn SetConsoleMode(h: *mut c_void, m: u32) -> i32;
         fn SetConsoleOutputCP(cp: u32) -> i32;
         fn SetConsoleCP(cp: u32) -> i32;
+        fn GetConsoleScreenBufferInfo(h: *mut c_void, i: *mut [i16; 11]) -> i32;
     }
-    unsafe {
-        SetConsoleOutputCP(65001);
-        SetConsoleCP(65001);
-        for n in [-11i32 as u32, -12i32 as u32] {
-            let h = GetStdHandle(n);
+    const IN: u32 = -10i32 as u32;
+    const OUT: u32 = -11i32 as u32;
+    const ERR: u32 = -12i32 as u32;
+
+    pub struct Raw(u32);
+
+    pub fn raw() -> Option<Raw> {
+        unsafe {
+            let h = GetStdHandle(IN);
             let mut m = 0u32;
-            if GetConsoleMode(h, &mut m) != 0 {
-                SetConsoleMode(h, m | 0x4); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
+            if GetConsoleMode(h, &mut m) == 0 {
+                return None;
+            }
+            // no line input, echo or Ctrl+C handling; arrow keys as escape codes
+            (SetConsoleMode(h, m & !0x7 | 0x200) != 0).then_some(Raw(m))
+        }
+    }
+
+    impl Drop for Raw {
+        fn drop(&mut self) {
+            unsafe { SetConsoleMode(GetStdHandle(IN), self.0) };
+        }
+    }
+
+    pub fn size() -> Option<(usize, usize)> {
+        // CONSOLE_SCREEN_BUFFER_INFO: size, cursor, colours, window (left, top, right, bottom), largest
+        let mut i = [0i16; 11];
+        let ok = unsafe { GetConsoleScreenBufferInfo(GetStdHandle(OUT), &mut i) } != 0;
+        ok.then(|| ((i[7] - i[5] + 1).max(1) as usize, (i[8] - i[6] + 1).max(1) as usize))
+    }
+
+    /// UTF-8 text and colours in the console window.
+    pub fn setup() {
+        unsafe {
+            SetConsoleOutputCP(65001);
+            SetConsoleCP(65001);
+            for n in [OUT, ERR] {
+                let h = GetStdHandle(n);
+                let mut m = 0u32;
+                if GetConsoleMode(h, &mut m) != 0 {
+                    SetConsoleMode(h, m | 0x4); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
+                }
             }
         }
     }
 }
-#[cfg(not(windows))]
-fn console_setup() {}
 
-/// Asks a question; None when the input has ended (Ctrl+D).
-fn ask(q: &str) -> Option<String> {
-    outp!("{q}");
-    let _ = std::io::stdout().flush();
-    let mut s = String::new();
-    match std::io::stdin().read_line(&mut s) {
-        Ok(0) | Err(_) => None,
-        Ok(_) => Some(s.trim().trim_matches('"').trim_matches('\'').to_string()),
-    }
-}
-
-fn yes(q: &str, default: bool) -> bool {
-    let hint = if default { "[Y/n]" } else { "[y/N]" };
-    match ask(&format!("{q} {} ", Sty::stdout().d(hint))) {
-        Some(a) if a.is_empty() => default,
-        Some(a) => matches!(a.to_lowercase().as_str(), "y" | "yes" | "j" | "ja" | "1"),
-        None => false,
-    }
-}
-
-fn is_link(s: &str) -> bool {
-    !sources::detect_service(s).is_empty()
-}
-
-fn playlists_now(link: &Link) -> Vec<Playlist> {
-    snap_playlists(&link.state().unwrap_or_else(|_| live().snap.clone()))
-}
-
-/// One line per playlist: name, status, where from.
-fn overview(st: &Sty, ps: &[Playlist]) {
-    let nw = ps.iter().map(|p| width(&p.name)).max().unwrap_or(4).min(32);
-    let sw = ps.iter().map(|p| width(&status(p, "…").0)).max().unwrap_or(0);
-    for p in ps {
-        let (s, col) = status(p, "…");
-        let name = fit(&p.name, nw);
-        outln!(
-            "  {}{}  {}{}  {}",
-            st.b(&name),
-            " ".repeat(nw - width(&name)),
-            st.c(col, &s),
-            " ".repeat(sw - width(&s)),
-            st.d(&format!("{} · {}", svc(p), songs_word(p.total)))
-        );
-        if !p.error.is_empty() {
-            outln!("  {}", st.c(RED, &fit(&p.error, term_width().saturating_sub(4))));
-        }
-    }
-}
-
-/// Lets the user pick one playlist (no question when there is only one).
-fn choose(st: &Sty, ps: &[Playlist], what: &str) -> Option<Playlist> {
-    if ps.len() == 1 {
-        return Some(ps[0].clone());
-    }
-    outln!();
-    for (i, p) in ps.iter().enumerate() {
-        outln!("  {}  {}", st.c(ACCENT, &format!("{}", i + 1)), p.name);
-    }
-    let a = ask(&format!("\n{} ", st.b(&format!("Which playlist do you want to {what}? (Enter: back)"))))?;
-    let p = a.parse::<usize>().ok().and_then(|i| i.checked_sub(1)).and_then(|i| ps.get(i)).cloned();
-    if p.is_none() && !a.is_empty() {
-        outln!("{}", st.c(YELLOW, "There is no playlist with that number."));
-    }
-    p
+/// The terminal's width, for the one live status line.
+fn term_width() -> usize {
+    term::size().map(|s| s.0).unwrap_or(80)
 }
 
 /// Adds a playlist and waits until it has been read.
@@ -1129,174 +1071,523 @@ fn default_root() -> String {
     }
 }
 
-fn menu_add(link: &Link, st: &Sty, url: Option<String>) {
-    let url = match url {
-        Some(u) => u,
-        None => match ask(&format!("{} ", st.b("Paste the playlist link:"))) {
-            Some(u) if !u.is_empty() => u,
-            _ => return,
-        },
+// ---------------------------------------------------------------- the screen
+
+/// What the keyboard acts on.
+#[derive(Clone, PartialEq, Debug)]
+enum Focus {
+    Link,
+    /// a playlist, by id
+    List(String),
+    /// a setting, by its place in `options`
+    Set(usize),
+    Path,
+}
+
+/// A setting: its choices and what each one saves.
+struct Choice {
+    label: &'static str,
+    hint: &'static str,
+    key: &'static str,
+    opts: Vec<(&'static str, Value)>,
+    cur: usize,
+}
+
+fn options(s: &Settings) -> Vec<Choice> {
+    let naming = if s.naming.is_empty() { "t" } else { &s.naming };
+    let row = |label, hint, key, mut opts: Vec<(&'static str, Value)>, now: Value| {
+        let cur = opts.iter().position(|o| o.1 == now).unwrap_or_else(|| {
+            opts.push(("custom", now)); // made in the app's settings
+            opts.len() - 1
+        });
+        Choice { label, hint, key, opts, cur }
     };
-    if !is_link(&url) {
-        outln!("{}", st.c(YELLOW, "That is not an Apple Music, Spotify or YouTube Music playlist link."));
-        return;
+    vec![
+        row("quality", "sound of new songs", "quality", vec![("best", json!("")), ("192k", json!("192")), ("128k", json!("128"))], json!(s.quality)),
+        row("explicit", "explicit versions, when a song has one", "clean", vec![("yes", json!(false)), ("no", json!(true))], json!(s.clean)),
+        row("removed", "songs you take off a playlist", "keepRemoved", vec![("delete", json!(false)), ("keep", json!(true))], json!(s.keep_removed)),
+        row("file names", "", "naming", vec![("title", json!("t")), ("artist - title", json!("ar - t")), ("01 title", json!("n t"))], json!(naming)),
+    ]
+}
+
+struct Screen {
+    link: Link,
+    ps: Vec<Playlist>,
+    set: Settings,
+    input: String,
+    path: String,
+    focus: Focus,
+    /// letters typed on a setting, to pick a choice
+    typed: String,
+    /// the last message and its colour, until the next key
+    said: (String, &'static str),
+    /// the playlist that del was pressed on once
+    confirm: Option<String>,
+    /// the playlist being added, until it has been read
+    adding: Option<String>,
+    syncing: bool,
+    pasting: bool,
+    quit: bool,
+}
+
+impl Screen {
+    fn new(link: Link) -> Screen {
+        Screen {
+            link,
+            ps: Vec::new(),
+            set: Settings::default(),
+            input: String::new(),
+            path: tilde(&default_root()),
+            focus: Focus::Link,
+            typed: String::new(),
+            said: (String::new(), DIM),
+            confirm: None,
+            adding: None,
+            syncing: false,
+            pasting: false,
+            quit: false,
+        }
     }
-    let def = default_root();
-    let Some(f) = ask(&format!("{} {} ", st.b("Folder for its songs:"), st.d(&format!("(Enter: {})", tilde(&def))))) else { return };
-    let root = if f.is_empty() { def } else { untilde(&f) };
-    outln!("{}", st.d("Reading the playlist…"));
-    match add_playlist(link, &url, &root, false) {
-        Err(e) => outln!("{}", st.c(RED, &e)),
-        Ok(p) => {
-            let dir = tilde(&p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default());
-            outln!("{} {} ({}, {}) → {}", st.c(GREEN, "✓ Added"), st.b(&p.name), svc(&p), songs_word(p.total), dir);
-            if yes(&format!("Download its {} now?", songs_word(p.total)), true) {
-                run_sync(link, vec![p]);
+
+    fn say(&mut self, s: &str, col: &'static str) {
+        self.said = (s.to_string(), col);
+    }
+
+    /// Everything Tab stops at, from top to bottom.
+    fn stops(&self) -> Vec<Focus> {
+        let mut v = vec![Focus::Link];
+        v.extend(self.ps.iter().map(|p| Focus::List(p.id.clone())));
+        v.extend((0..options(&self.set).len()).map(Focus::Set));
+        v.push(Focus::Path);
+        v
+    }
+
+    fn go(&mut self, by: isize) {
+        let v = self.stops();
+        let i = v.iter().position(|f| *f == self.focus).unwrap_or(0) as isize;
+        self.focus = v[(i + by).rem_euclid(v.len() as isize) as usize].clone();
+        self.typed.clear();
+    }
+
+    /// Sends something to mp3mkr; what went wrong ends up in the status line.
+    fn post(&mut self, path: &str, body: Value) -> Option<Value> {
+        let r = self.link.post(path, body);
+        if let Ok(s) = self.link.state() {
+            live().snap = s;
+        }
+        self.update();
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.say(&e, RED);
+                None
             }
         }
     }
-}
 
-fn menu_remove(link: &Link, st: &Sty, ps: &[Playlist]) {
-    let Some(p) = choose(st, ps, "remove") else { return };
-    if !yes(&format!("Stop syncing {}?", st.b(&p.name)), false) {
-        return;
-    }
-    let del = yes(&format!("Also delete its {} from the folder?", songs_word(p.synced.max(p.total))), false);
-    match link.post("/api/remove", json!({"id": p.id, "deleteFiles": del})) {
-        Ok(_) => outln!("Removed {}{}", p.name, if del { " and its songs" } else { " (the songs stay)" }),
-        Err(e) => outln!("{}", st.c(RED, &e)),
-    }
-}
-
-const NAMINGS: [&str; 3] = ["t", "ar - t", "n t"];
-
-fn menu_settings(link: &Link, st: &Sty) {
-    loop {
-        let s = snap_settings(&link.state().unwrap_or_default());
-        let on = |b: bool| if b { "on" } else { "off" };
-        let naming = if s.naming.is_empty() { "t".to_string() } else { s.naming.clone() };
-        let rows = [
-            ("Sound quality", if s.quality.is_empty() { "best".to_string() } else { format!("{} kbps", s.quality) }),
-            ("Explicit versions", on(!s.clean).to_string()),
-            ("Delete songs that leave a playlist", on(!s.keep_removed).to_string()),
-            ("File names", format!("{}.mp3", example_name(&naming))),
-        ];
-        outln!("\n  {}", st.b("Settings"));
-        for (i, (k, v)) in rows.iter().enumerate() {
-            outln!("  {}  {:<36}{}", st.c(ACCENT, &format!("{}", i + 1)), k, st.c(CYAN, v));
+    /// Takes over the newest state.
+    fn update(&mut self) {
+        let snap = live().snap.clone();
+        self.ps = snap_playlists(&snap);
+        self.set = snap_settings(&snap);
+        if !self.stops().contains(&self.focus) {
+            self.focus = Focus::Link;
         }
-        outln!("  {}  Back", st.c(ACCENT, "0"));
-        let Some(a) = ask(&format!("\n{} ", st.b("Change which one? (Enter: back)"))) else { return };
-        let change = match a.as_str() {
-            "1" => {
-                let q = ["", "192", "128"];
-                let i = q.iter().position(|x| *x == s.quality).unwrap_or(0);
-                json!({"quality": q[(i + 1) % q.len()]})
+        if let Some(id) = self.adding.clone() {
+            match self.ps.iter().find(|p| p.id == id).cloned() {
+                None => self.adding = None,
+                Some(p) if !p.error.is_empty() => {
+                    self.adding = None;
+                    self.post("/api/remove", json!({"id": id, "deleteFiles": false}));
+                    self.say(&p.error, RED);
+                }
+                Some(p) if p.state.is_empty() && p.name != "Loading…" => {
+                    self.adding = None;
+                    self.input.clear();
+                    self.post("/api/sync", json!({"id": id}));
+                }
+                _ => {}
             }
-            "2" => json!({"clean": !s.clean}),
-            "3" => json!({"keepRemoved": !s.keep_removed}),
-            "4" => {
-                let i = NAMINGS.iter().position(|x| *x == naming).map(|i| i + 1).unwrap_or(0);
-                json!({"naming": NAMINGS[i % NAMINGS.len()]})
+        }
+        let syncing = self.ps.iter().any(|p| p.state == "syncing");
+        if self.syncing && !syncing {
+            let failed: usize = self.ps.iter().map(|p| p.failed.as_ref().map_or(0, |f| f.len())).sum();
+            if let Some(p) = self.ps.iter().find(|p| !p.error.is_empty()) {
+                let e = format!("{}: {}", p.name, p.error);
+                self.say(&e, RED);
+            } else if failed > 0 {
+                self.say(&format!("{} failed, enter tries again", songs_word(failed as i64)), RED);
+            } else {
+                self.say("all songs are up to date", GREEN);
             }
-            _ => return,
+        }
+        self.syncing = syncing;
+    }
+
+    /// The line under the settings.
+    fn status(&self) -> (String, &'static str) {
+        if !self.said.0.is_empty() {
+            return self.said.clone();
+        }
+        if self.adding.is_some() {
+            return ("reading the playlist".into(), DIM);
+        }
+        if let Some(p) = self.ps.iter().find(|p| p.state == "syncing" && p.todo > 0).or_else(|| self.ps.iter().find(|p| p.state == "syncing")) {
+            let mut s = if p.phase.is_empty() { "syncing".to_string() } else { p.phase.to_lowercase() };
+            if p.todo > 0 {
+                s += &format!(" {}/{}", p.done, p.todo);
+            }
+            if p.speed > 0.0 {
+                s += &format!(" · {}", fmt_speed(p.speed));
+            }
+            if p.eta > 0 {
+                s += &format!(" · {} left", fmt_left(p.eta));
+            }
+            return (s, DIM);
+        }
+        match &self.focus {
+            Focus::Link if self.ps.is_empty() => ("apple music, spotify or youtube music".into(), DIM),
+            Focus::Link => (String::new(), DIM),
+            Focus::Set(i) => (options(&self.set)[*i].hint.into(), DIM),
+            Focus::Path => ("where new playlists are saved".into(), DIM),
+            Focus::List(id) => match self.ps.iter().find(|p| p.id == *id) {
+                Some(p) if !p.error.is_empty() => (p.error.clone(), RED),
+                Some(p) => match p.failed.as_ref().and_then(|f| f.first()) {
+                    Some(f) => (f.clone(), RED),
+                    None => (tilde(&p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()), DIM),
+                },
+                None => (String::new(), DIM),
+            },
+        }
+    }
+
+    fn help(&self) -> String {
+        let what = match self.focus {
+            Focus::Link if self.input.is_empty() && !self.ps.is_empty() => "enter syncs all",
+            Focus::Link => "enter downloads",
+            Focus::List(_) => "enter syncs · del removes",
+            Focus::Set(_) => "← → changes",
+            Focus::Path => "type a folder",
         };
-        if let Err(e) = link.post("/api/settings", change) {
-            outln!("{}", st.c(RED, &e));
+        format!("{what} · tab moves · ctrl-c quits")
+    }
+
+    /// The whole screen as text with its colours, for a window of this size.
+    fn draw(&self, cols: usize, rows: usize) -> String {
+        let c = |code: &str, s: &str| format!("\x1b[{code}m{s}\x1b[0m");
+        let center = |s: &str, code: &str| {
+            let s = fit(s, cols.saturating_sub(2));
+            format!("{}{}", " ".repeat((cols - width(&s).min(cols)) / 2), c(code, &s))
+        };
+        let w = cols.saturating_sub(4).clamp(24, 60);
+        let ind = " ".repeat(cols.saturating_sub(w) / 2);
+        let inner = w - 4;
+        let mut lines = vec![center("mp3mkr", BOLD), String::new()];
+
+        // the link
+        let text = tail(&self.input, inner - 1);
+        let shown = if text.is_empty() { fit("paste a playlist link", inner) } else { text.clone() };
+        let pad = " ".repeat(inner - width(&shown));
+        lines.push(format!("{ind}╭{}╮", "─".repeat(w - 2)));
+        let link_line = lines.len();
+        lines.push(format!("{ind}│ {}{pad} │", if text.is_empty() { c(DIM, &shown) } else { shown }));
+        lines.push(format!("{ind}╰{}╯", "─".repeat(w - 2)));
+        lines.push(String::new());
+
+        // the playlists: as many as fit, around the chosen one
+        let opts = options(&self.set);
+        let room = rows.saturating_sub(lines.len() + opts.len() + 8).max(1);
+        let at = self.ps.iter().position(|p| self.focus == Focus::List(p.id.clone())).unwrap_or(0);
+        let nw = (w / 2 - 2).min(28);
+        for p in self.ps.iter().skip((at + 1).saturating_sub(room)).take(room) {
+            let name = fit(if p.name == "Loading…" { "new playlist" } else { &p.name }, nw);
+            let gap = " ".repeat(nw - width(&name));
+            let (s, col) = status(p, "…");
+            let s = s.split_once(' ').map(|x| x.1.to_lowercase()).unwrap_or(s);
+            let count = if p.total > 0 { songs_word(p.total) } else { String::new() };
+            let on = self.focus == Focus::List(p.id.clone());
+            lines.push(format!(
+                "{ind} {}{gap} {} {}",
+                c(if on { REV } else { "" }, &format!(" {name} ")),
+                c(DIM, &format!("{count:<10}")),
+                c(if col == RED { RED } else { DIM }, &fit(&s, (w + 1).saturating_sub(nw + 15)))
+            ));
         }
+        if !self.ps.is_empty() {
+            lines.push(String::new());
+        }
+
+        // the settings
+        let label = |l: &str, on: bool| c(if on { BOLD } else { DIM }, &format!("{l:<12}"));
+        for (i, o) in opts.iter().enumerate() {
+            let mut line = format!("{ind}  {}", label(o.label, self.focus == Focus::Set(i)));
+            let mut x = ind.len() + 14;
+            for (j, (name, _)) in o.opts.iter().enumerate() {
+                if x + name.len() + 2 > cols {
+                    break;
+                }
+                line += &c(if j == o.cur { REV } else { DIM }, &format!(" {name} "));
+                line.push(' ');
+                x += name.len() + 3;
+            }
+            lines.push(line);
+        }
+        lines.push(String::new());
+        let path = tail(&self.path, cols.saturating_sub(ind.len() + 17));
+        let path_line = lines.len();
+        lines.push(format!("{ind}  {} {path}", label("path", self.focus == Focus::Path)));
+        lines.push(String::new());
+
+        let (s, col) = self.status();
+        lines.push(center(&s, col));
+        lines.push(String::new());
+        lines.push(center(&self.help(), DIM));
+
+        let top = rows.saturating_sub(lines.len()) / 2;
+        let mut out = String::from("\x1b[?25l");
+        for y in 0..rows {
+            let line = y.checked_sub(top).and_then(|i| lines.get(i)).map(|s| s.as_str()).unwrap_or("");
+            out += &format!("\x1b[{};1H\x1b[2K{line}", y + 1);
+        }
+        let cursor = match self.focus {
+            Focus::Link => Some((link_line, ind.len() + 3 + width(&text))),
+            Focus::Path => Some((path_line, ind.len() + 16 + width(&path))),
+            _ => None,
+        };
+        if let Some((y, x)) = cursor {
+            out += &format!("\x1b[{};{x}H\x1b[?25h", y + top + 1);
+        }
+        out
+    }
+
+    /// The text the keyboard edits right now, if any.
+    fn field(&mut self) -> Option<&mut String> {
+        match self.focus {
+            Focus::Link => Some(&mut self.input),
+            Focus::Path => Some(&mut self.path),
+            _ => None,
+        }
+    }
+
+    fn set_choice(&mut self, i: usize, j: usize) {
+        let o = options(&self.set).remove(i);
+        if j != o.cur {
+            self.post("/api/settings", json!({o.key: o.opts[j].1}));
+        }
+    }
+
+    fn step(&mut self, by: isize) {
+        if let Focus::Set(i) = self.focus {
+            let o = &options(&self.set)[i];
+            self.set_choice(i, (o.cur as isize + by).rem_euclid(o.opts.len() as isize) as usize);
+        }
+    }
+
+    fn type_char(&mut self, ch: char) {
+        if self.pasting {
+            self.focus = Focus::Link;
+        }
+        if let Some(f) = self.field() {
+            f.push(ch);
+        } else if let Focus::Set(i) = self.focus {
+            // "192" or "keep" picks that choice
+            let opts = options(&self.set).remove(i).opts;
+            let ch = ch.to_lowercase().to_string();
+            for t in [format!("{}{ch}", self.typed), ch] {
+                if let Some(j) = opts.iter().position(|o| o.0.starts_with(&t)) {
+                    self.typed = t;
+                    self.set_choice(i, j);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn enter(&mut self) {
+        match self.focus.clone() {
+            Focus::List(id) => {
+                self.post("/api/sync", json!({"id": id}));
+            }
+            Focus::Set(_) => {}
+            Focus::Path => self.focus = Focus::Link,
+            Focus::Link if self.adding.is_some() => {}
+            Focus::Link if self.input.trim().is_empty() => {
+                if self.ps.is_empty() {
+                    self.say("paste a link first", DIM);
+                } else {
+                    self.post("/api/sync", json!({}));
+                }
+            }
+            Focus::Link => {
+                let url = self.input.trim().to_string();
+                if sources::detect_service(&url).is_empty() {
+                    self.say("that is not an apple music, spotify or youtube music playlist", RED);
+                } else if self.path.trim().is_empty() {
+                    self.say("type a folder first", RED);
+                    self.focus = Focus::Path;
+                } else {
+                    let root = abs(Path::new(&untilde(&self.path))).to_string_lossy().into_owned();
+                    if let Some(v) = self.post("/api/add", json!({"url": url, "root": root, "flat": false})) {
+                        self.adding = Some(sources::s(&v["id"]));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Del on a playlist: the first time asks, the second time removes it.
+    fn remove(&mut self, confirmed: Option<String>) {
+        let Focus::List(id) = self.focus.clone() else { return };
+        if confirmed.as_ref() != Some(&id) {
+            self.say("press del again to remove it, its songs stay", "");
+            self.confirm = Some(id);
+        } else {
+            let at = self.ps.iter().position(|p| p.id == id).unwrap_or(0);
+            if self.post("/api/remove", json!({"id": id, "deleteFiles": false})).is_some() {
+                self.say("removed, its songs are still in the folder", DIM);
+                if let Some(p) = self.ps.get(at.min(self.ps.len().saturating_sub(1))) {
+                    self.focus = Focus::List(p.id.clone());
+                }
+            }
+        }
+    }
+
+    /// Handles what was typed. Returns the bytes of a character that is not complete yet.
+    fn keys(&mut self, b: &[u8]) -> Vec<u8> {
+        self.said.0.clear();
+        let mut confirmed = self.confirm.take();
+        let mut i = 0;
+        while i < b.len() && !self.quit {
+            match b[i] {
+                0x1b if b.get(i + 1) == Some(&b'[') => {
+                    let Some(n) = b[i + 2..].iter().position(|c| (0x40..=0x7e).contains(c)) else { return b[i..].to_vec() };
+                    let (params, end) = (&b[i + 2..i + 2 + n], b[i + 2 + n]);
+                    match (params, end) {
+                        (b"200", b'~') => self.pasting = true,
+                        (b"201", b'~') => self.pasting = false,
+                        (b"3", b'~') => self.remove(confirmed.take()),
+                        (_, b'A' | b'Z') => self.go(-1),
+                        (_, b'B') => self.go(1),
+                        (_, b'C') => self.step(1),
+                        (_, b'D') => self.step(-1),
+                        _ => {}
+                    }
+                    i += n + 3;
+                    continue;
+                }
+                0x1b if i + 1 == b.len() => {
+                    if self.input.is_empty() {
+                        self.quit = true;
+                    } else {
+                        self.input.clear();
+                    }
+                }
+                0x1b => i += 1, // Alt and a key
+                0x03 => self.quit = true,
+                b'\t' if !self.pasting => self.go(1),
+                b'\r' | b'\n' if !self.pasting => self.enter(),
+                0x15 => {
+                    if let Some(f) = self.field() {
+                        f.clear();
+                    }
+                }
+                0x17 => {
+                    if let Some(f) = self.field() {
+                        let t = f.trim_end_matches([' ', '/', '\\']);
+                        f.truncate(t.rfind([' ', '/', '\\']).map_or(0, |i| i + 1));
+                    }
+                }
+                0x7f | 0x08 => match self.field() {
+                    Some(f) => {
+                        f.pop();
+                    }
+                    None => self.remove(confirmed.take()),
+                },
+                c if c < 0x20 => {}
+                c => {
+                    let n = match c {
+                        0xf0.. => 4,
+                        0xe0.. => 3,
+                        0xc0.. => 2,
+                        _ => 1,
+                    };
+                    let Some(ch) = b.get(i..i + n) else { return b[i..].to_vec() };
+                    if let Some(ch) = std::str::from_utf8(ch).ok().and_then(|s| s.chars().next()) {
+                        self.type_char(ch);
+                        i += n - 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        Vec::new()
     }
 }
 
-fn example_name(tpl: &str) -> String {
-    let i = NameInfo {
-        title: "Blinding Lights".into(),
-        artist: "The Weeknd".into(),
-        album: "After Hours".into(),
-        album_artist: "The Weeknd".into(),
-        year: "2020".into(),
-        genre: "R&B/Soul".into(),
-        playlist: "Top Songs".into(),
-        track_no: 9,
-        disc_no: 1,
-        pos: 3,
-        total: 79,
+/// The end of a text that fits into a width.
+fn tail(s: &str, w: usize) -> String {
+    let mut n = 0;
+    let keep = s.chars().rev().take_while(|c| {
+        n += c.width().unwrap_or(0);
+        n <= w
+    });
+    let keep: Vec<char> = keep.collect();
+    keep.into_iter().rev().collect()
+}
+
+/// The terminal version: one screen for the link, the playlists and the settings.
+fn screen(link: &Link) -> i32 {
+    let Some(raw) = term::raw() else {
+        eprintln!("This terminal cannot show the screen: use a command, see {} help", exe_name());
+        return 2;
     };
-    let n = expand_name(tpl, &i);
-    if n.is_empty() {
-        "Blinding Lights".into()
-    } else {
-        n
+    outp!("\x1b[?1049h\x1b[?2004h");
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = std::io::stdin().read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    let mut s = Screen::new(link.clone());
+    // fresh states: a quick look for changes, nothing is downloaded
+    s.post("/api/check", json!({}));
+    let (mut gen, mut last, mut rest) = (0, String::new(), Vec::new());
+    let mut alive = true;
+    while !s.quit && alive && !quitting() && !term::ENDED.load(Ordering::SeqCst) {
+        let now = {
+            let l = live();
+            alive = l.alive;
+            l.gen
+        };
+        if now != gen {
+            gen = now;
+            s.update();
+        }
+        let (cols, rows) = term::size().unwrap_or((80, 24));
+        let frame = s.draw(cols, rows);
+        if frame != last {
+            outp!("{frame}");
+            let _ = std::io::stdout().flush();
+            last = frame;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(b) => {
+                rest.extend(b);
+                rest = s.keys(&rest);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => break,
+        }
     }
-}
-
-/// The terminal version: a numbered menu, type a number and it does that.
-fn menu(link: &Link) -> i32 {
-    let st = Sty::stdout();
-    outln!("\n{} {}", st.c(ACCENT, "mp3mkr"), st.d(&format!("{VERSION} · keeps your playlists as MP3 files")));
-    let ps = playlists_now(link);
-    if !ps.is_empty() {
-        // fresh states: a quick look for changes, nothing is downloaded
-        let _ = link.post("/api/check", json!({}));
-        std::thread::sleep(Duration::from_millis(300));
-        let ids: Vec<String> = ps.iter().map(|p| p.id.clone()).collect();
-        follow(link, &ids, false);
-    }
-    loop {
-        let ps = playlists_now(link);
-        outln!();
-        if ps.is_empty() {
-            outln!("  No playlists yet. Copy the link of a playlist from Apple Music,");
-            outln!("  Spotify or YouTube Music (Share → Copy link) and paste it here.\n");
-            let Some(a) = ask(&format!("{} ", st.b("Playlist link (Enter: quit):"))) else { break };
-            if a.is_empty() || a == "0" || a == "q" {
-                break;
-            }
-            menu_add(link, &st, Some(a));
-            continue;
-        }
-        overview(&st, &ps);
-        outln!();
-        let mut items = vec![(if ps.len() == 1 { "Sync" } else { "Sync all" }, 's'), ("Add a playlist", 'a')];
-        if ps.len() > 1 {
-            items.push(("Sync one playlist", 'o'));
-        }
-        items.extend([("Show songs", 'l'), ("Remove a playlist", 'r'), ("Settings", 'e')]);
-        for (i, (t, _)) in items.iter().enumerate() {
-            outln!("  {}  {t}", st.c(ACCENT, &format!("{}", i + 1)));
-        }
-        outln!("  {}  Quit", st.c(ACCENT, "0"));
-        let Some(a) = ask(&format!("\n{} ", st.b("Type a number:"))) else { break };
-        if is_link(&a) {
-            menu_add(link, &st, Some(a));
-            continue;
-        }
-        let a = a.to_lowercase();
-        if matches!(a.as_str(), "0" | "q" | "quit" | "exit") {
-            break;
-        }
-        let act = a.parse::<usize>().ok().and_then(|i| i.checked_sub(1)).and_then(|i| items.get(i)).map(|x| x.1);
-        match act {
-            Some('s') => {
-                run_sync(link, ps);
-            }
-            Some('a') => menu_add(link, &st, None),
-            Some('o') => {
-                if let Some(p) = choose(&st, &ps, "sync") {
-                    run_sync(link, vec![p]);
-                }
-            }
-            Some('l') => {
-                if let Some(p) = choose(&st, &ps, "see") {
-                    outln!();
-                    cmd_songs(link, std::slice::from_ref(&p.id));
-                }
-            }
-            Some('r') => menu_remove(link, &st, &ps),
-            Some('e') => menu_settings(link, &st),
-            _ if a.is_empty() => {}
-            _ => outln!("{}", st.c(YELLOW, "Type one of the numbers, or paste a playlist link.")),
-        }
+    outp!("\x1b[?2004l\x1b[?25h\x1b[?1049l");
+    let _ = std::io::stdout().flush();
+    drop(raw);
+    if !alive {
+        eprintln!("mp3mkr has stopped");
+        return 1;
     }
     0
 }
@@ -1334,6 +1625,39 @@ mod tests {
         assert_eq!(short_log("  + Queen - Bohemian Rhapsody → Bohemian Rhapsody.mp3 (cover, 8 MB)").as_deref(), Some("+ Queen - Bohemian Rhapsody"));
         assert_eq!(short_log("  found a - b (3:00) → YouTube song"), None);
         assert_eq!(short_log("  − Old Song").as_deref(), Some("− Old Song"));
+    }
+
+    #[test]
+    fn screen_keys() {
+        let mut s = Screen::new(Link { remote: None });
+        // a pasted link does not start by itself, even with a line end
+        assert!(s.keys(b"\x1b[200~https://x.y/a b\n\x1b[201~").is_empty());
+        assert_eq!((s.input.as_str(), s.pasting), ("https://x.y/a b", false));
+        s.keys(b"\x17");
+        assert_eq!(s.input, "https://x.y/a ");
+        // a character that arrives in two parts
+        let rest = s.keys(b"\x15\xc3");
+        assert_eq!(rest, [0xc3]);
+        s.keys(&[rest, vec![0xa9]].concat());
+        assert_eq!(s.input, "é");
+        s.keys(b"\x1b[Z");
+        assert_eq!(s.focus, Focus::Path);
+        s.keys(b"\t\t");
+        assert_eq!(s.focus, Focus::Set(0));
+        s.keys(b"\x1b");
+        assert!(s.input.is_empty() && !s.quit);
+        s.keys(b"\x1b");
+        assert!(s.quit);
+    }
+
+    #[test]
+    fn screen_fits_any_window() {
+        let mut s = Screen::new(Link { remote: None });
+        s.input = "日本語".repeat(40);
+        s.ps = vec![Playlist { name: "A very long playlist name that goes on and on".into(), total: 12345, ..Default::default() }; 50];
+        for (cols, rows) in [(1, 1), (20, 5), (46, 16), (80, 24), (200, 60)] {
+            assert_eq!(s.draw(cols, rows).matches("\x1b[2K").count(), rows);
+        }
     }
 
     #[test]
