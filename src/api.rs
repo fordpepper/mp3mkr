@@ -320,11 +320,19 @@ fn settings(b: &Body) -> Result<(), String> {
         }
         save_config(&c);
     }
-    if s.naming != old.naming {
-        std::thread::spawn(sync::rename_all);
-    }
-    if (s.lyrics && !old.lyrics) || s.level != old.level {
-        std::thread::spawn(crate::extras::repair_all);
+    if s.plain != old.plain {
+        // the names first, then the titles in the files
+        std::thread::spawn(|| {
+            sync::rename_all();
+            crate::extras::repair_all();
+        });
+    } else {
+        if s.naming != old.naming {
+            std::thread::spawn(sync::rename_all);
+        }
+        if (s.lyrics && !old.lyrics) || s.level != old.level {
+            std::thread::spawn(crate::extras::repair_all);
+        }
     }
     log_settings_change(&old, &s);
     push_state();

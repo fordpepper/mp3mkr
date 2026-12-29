@@ -220,8 +220,9 @@ fn level(path: &Path, e: &mut MEntry) {
     }
 }
 
-/// Gives the songs of a playlist folder what the settings ask for: the words, and the
-/// volume (or the volume back as it was). Each song is tried once per start.
+/// Gives the songs of a playlist folder what the settings ask for: the words, the
+/// volume (or the volume back as it was), and the title with or without its brackets.
+/// Each song is tried once per start.
 pub fn repair(id: &str, dir: &Path) {
     let _j = crate::doze::job();
     static TRIED: LazyLock<Mutex<HashSet<(PathBuf, u8)>>> = LazyLock::new(Default::default);
@@ -235,6 +236,7 @@ pub fn repair(id: &str, dir: &Path) {
                 _ if s.lyrics && e.ly == 0 => 1,
                 _ if s.level && !e.lv => 2,
                 _ if !s.level && e.lv => 3,
+                _ if e.pt != s.plain => 4,
                 _ => return None,
             };
             let p = dir.join(&e.file);
@@ -244,8 +246,8 @@ pub fn repair(id: &str, dir: &Path) {
     if todo.is_empty() || tools::wait().is_err() {
         return;
     }
-    let (words, up) = (todo.iter().filter(|x| x.2 == 1).count(), todo.iter().filter(|x| x.2 == 3).count());
-    logf!("{} song(s) in {}: {} get their words, {} their volume, {} their volume back", todo.len(), dir.display(), words, todo.len() - words - up, up);
+    let count = |w: u8| todo.iter().filter(|x| x.2 == w).count();
+    logf!("{} song(s) in {}: {} get their words, {} their volume, {} their volume back, {} another title", todo.len(), dir.display(), count(1), count(2), count(3), count(4));
     let state = || cfg().find(id).map(|p| p.state.clone());
     let before = state();
     let next = Mutex::new(todo.into_iter());
@@ -275,16 +277,29 @@ pub fn repair(id: &str, dir: &Path) {
                     },
                     (1, _) => e.ly = 2,
                     (2, _) => level(&path, &mut e),
-                    _ => match turn(&path, -e.g) {
+                    (3, _) => match turn(&path, -e.g) {
                         Ok(()) => {
                             e.g = 0;
                             e.lv = false;
                         }
                         Err(err) => logf!("  could not turn {} back: {err}", e.file),
                     },
+                    _ => {}
+                }
+                // the title, along with whatever else the song got (it is quick)
+                if e.pt != s.plain {
+                    let title = if s.plain { crate::text::plain_title(&e.title) } else { e.title.clone() };
+                    match if e.title.is_empty() { Ok(()) } else { crate::covers::put_title(&path, &title) } {
+                        Ok(()) => e.pt = s.plain,
+                        Err(err) => logf!("  could not change the title of {}: {err}", e.file),
+                    }
                 }
                 if let Some(x) = man.tracks.get_mut(&k) {
-                    (x.ly, x.g, x.lv) = (e.ly, e.g, e.lv);
+                    (x.ly, x.g, x.lv, x.pt) = (e.ly, e.g, e.lv, e.pt);
+                }
+                // done: a setting turned off and on again may need it once more
+                if matches!(what, 1 if e.ly != 0) || matches!(what, 2 if e.lv) || matches!(what, 3 if !e.lv) || matches!(what, 4 if e.pt == s.plain) {
+                    TRIED.lock().unwrap().remove(&(path.clone(), what));
                 }
                 save_manifest(dir, &mut man);
             });

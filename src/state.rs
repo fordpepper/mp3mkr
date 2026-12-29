@@ -194,6 +194,9 @@ pub struct Settings {
     /// a folder on a USB stick or MP3 player that gets a copy of every song
     #[serde(default, rename = "copyTo")]
     pub copy_to: String,
+    /// song names without their (…) and […] parts, in files, tags and lists
+    #[serde(default)]
+    pub plain: bool,
 }
 
 /// Colours the user made: a main and a second colour (#rrggbb).
@@ -231,6 +234,7 @@ impl Default for Settings {
             lyrics: false,
             level: false,
             copy_to: String::new(),
+            plain: false,
         }
     }
 }
@@ -333,6 +337,9 @@ pub struct MEntry {
     /// its volume was looked at for "same volume"
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lv: bool,
+    /// its title tag was written without the (…) and […] parts
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pt: bool,
 }
 
 fn is_zero32(n: &i32) -> bool {

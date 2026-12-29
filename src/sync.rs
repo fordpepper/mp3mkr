@@ -1302,6 +1302,7 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
                 m: sources::MATCHER,
                 c: crate::covers::RULES,
                 q: SOUND,
+                pt: cur().plain,
                 ..Default::default()
             };
             merge_meta(&mut e, &t);
@@ -1413,7 +1414,7 @@ pub fn encode_mp3(t: &Track, audio: &Path, cover: Option<&Path>, out: &Path, tag
             a.push(format!("{k}={v}"));
         }
     };
-    meta("title", &t.title);
+    meta("title", &crate::names::shown_title(&t.title));
     meta("artist", &t.artist);
     meta("album", &t.album);
     meta("album_artist", &t.album_artist);

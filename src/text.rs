@@ -78,6 +78,19 @@ pub fn strip_parens(s: &str) -> String {
     RE_PARENS.replace_all(s, "").trim().to_string()
 }
 
+/// A song's name without its (…) and […] parts, for the "brackets: remove" setting:
+/// "Paper Hearts (feat. Mira Holt)" → "Paper Hearts". A name that is
+/// nothing but brackets stays as it is.
+pub fn plain_title(s: &str) -> String {
+    let p = strip_parens(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    let p = p.trim_matches(|c: char| c == '-' || c == '–' || c == ' ').to_string();
+    if p.is_empty() {
+        s.to_string()
+    } else {
+        p
+    }
+}
+
 pub fn clean_video_title(s: &str) -> String {
     RE_VIDEO_JUNK.replace_all(s, "").trim().to_string()
 }
@@ -181,6 +194,13 @@ mod tests {
         assert_eq!(parse_dur("abc"), 0);
         assert_eq!(cut_dash("A – B"), Some(("A".into(), "B".into())));
         assert_eq!(strip_parens("Umbrella (Orange Version)"), "Umbrella");
+        assert_eq!(plain_title("Paper Hearts (feat. Mira Holt)"), "Paper Hearts");
+        assert_eq!(plain_title("(Don't Wait) Silver Lights [Radio Version]"), "Silver Lights");
+        assert_eq!(plain_title("[Intro] Neon River (Edit)"), "Neon River");
+        assert_eq!(plain_title("Golden Engine [From The Film- Original Score] (feat. Low Harbor & The Tides)"), "Golden Engine");
+        assert_eq!(plain_title("Song (Live) - Remix"), "Song - Remix");
+        assert_eq!(plain_title("[Untitled]"), "[Untitled]");
+        assert_eq!(plain_title("Song"), "Song");
         assert_eq!(clean_video_title("Song (Official Music Video)"), "Song");
         assert_eq!(clean_video_title("Never Gonna Give You Up (Official Video) (4K Remaster)"), "Never Gonna Give You Up");
         assert_eq!(clean_video_title("Numb [4K UPGRADE]"), "Numb");

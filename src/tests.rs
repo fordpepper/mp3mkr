@@ -58,6 +58,25 @@ fn unique_names() {
     assert_eq!(unique_name("", &HashSet::new()), "Unknown.mp3");
 }
 
+/// "brackets: remove": names without (…) and […], the featured artists gone with them,
+/// and a second copy of a song as "Name 2".
+#[test]
+fn plain_names() {
+    let _g = setup();
+    let i = NameInfo { title: "Paper Hearts (feat. Mira Holt)".into(), artist: "The Lanterns, Mira Holt".into(), ..Default::default() };
+    cfg().settings().naming = "ar - t".into();
+    assert_eq!(file_base(&i), "The Lanterns - Paper Hearts (feat. Mira Holt)");
+    cfg().settings().plain = true;
+    assert_eq!(file_base(&i), "The Lanterns - Paper Hearts");
+    cfg().settings().naming = "t".into();
+    assert_eq!(file_base(&i), "Paper Hearts");
+    assert_eq!(crate::names::shown_title(&i.title), "Paper Hearts");
+    let used: HashSet<String> = ["night motel.mp3"].map(String::from).into();
+    assert_eq!(unique_name("Night Motel", &used), "Night Motel 2.mp3");
+    cfg().settings().plain = false;
+    assert_eq!(unique_name("Night Motel", &used), "Night Motel (2).mp3");
+}
+
 #[test]
 fn title_helpers() {
     assert_eq!(core_title("Umbrella (feat. JAY-Z)"), "Umbrella");

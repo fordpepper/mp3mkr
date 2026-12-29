@@ -178,7 +178,24 @@ pub fn file_artist(artist: &str, title: &str) -> String {
 
 /// A song's file name (without .mp3) from the chosen pattern.
 pub fn file_base(i: &NameInfo) -> String {
-    expand_name(&cur().naming, i)
+    let s = cur();
+    if s.plain {
+        let mut i = i.clone();
+        // the featured artists go with the brackets, as they would with them
+        i.artist = file_artist(&i.artist, &i.title);
+        i.title = plain_title(&i.title);
+        return expand_name(&s.naming, &i);
+    }
+    expand_name(&s.naming, i)
+}
+
+/// A song's title as files, tags and lists show it: with or without its (…) and […].
+pub fn shown_title(title: &str) -> String {
+    if cur().plain {
+        plain_title(title)
+    } else {
+        title.to_string()
+    }
 }
 
 /// Makes a name safe for FAT32/exFAT/NTFS and every system.
@@ -208,8 +225,10 @@ pub fn unique_name(base: &str, used: &std::collections::HashSet<String>) -> Stri
     let base = if base.is_empty() { "Unknown" } else { base };
     let mut name = format!("{base}.mp3");
     let mut i = 2;
+    // "Song 2.mp3" when names are to be without brackets
+    let plain = cur().plain;
     while used.contains(&name.to_lowercase()) {
-        name = format!("{base} ({i}).mp3");
+        name = if plain { format!("{base} {i}.mp3") } else { format!("{base} ({i}).mp3") };
         i += 1;
     }
     name

@@ -191,7 +191,7 @@ fn album_tags(t: &Track) -> Vec<(&'static str, String)> {
         ("TCON", t.genre.clone()),
     ];
     if !t.title.is_empty() {
-        v.push(("TIT2", t.title.clone()));
+        v.push(("TIT2", crate::names::shown_title(&t.title)));
     }
     v
 }
@@ -241,6 +241,22 @@ pub fn put_lyrics(path: &Path, text: &str) -> Result<(), String> {
         b
     };
     replace_file(path, &with_tags(&data, &[], None, &[("USLT", body)])?)
+}
+
+/// Gives a song's MP3 another title (its ID3v2 tag, and the old ID3v1 one at the end).
+pub fn put_title(path: &Path, title: &str) -> Result<(), String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut new = with_tags(&data, &[("TIT2", title.to_string())], None, &[])?;
+    let n = new.len();
+    if n >= 128 && &new[n - 128..n - 125] == b"TAG" {
+        // 30 letters of Latin-1, the rest zero
+        let mut v1 = [0u8; 30];
+        for (k, ch) in title.chars().filter(|c| (*c as u32) < 256).take(30).enumerate() {
+            v1[k] = ch as u8;
+        }
+        new[n - 125..n - 95].copy_from_slice(&v1);
+    }
+    replace_file(path, &new)
 }
 
 /// Writes a file anew: next to it first, then in its place. Its date stays.

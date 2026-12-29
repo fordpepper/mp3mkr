@@ -1254,6 +1254,7 @@ fn setting_rows(s: &Settings, server: bool) -> Vec<Row> {
         pick_row("coverPx", "cover size", "pixels of the pictures in new songs", &[("500", json!(0)), ("600", json!(600)), ("1000", json!(1000))], json!(cover)),
         Row { focus: Focus::Set("workers"), label: "at once", hint: "downloads at the same time, fewer need less memory".into(), kind: Kind::Pick(at_once, Some(s.workers.clamp(0, 8) as usize)), gap: false },
         pick_row("naming", "file names", "", &[("title", json!("t")), ("artist - title", json!("ar - t")), ("01 title", json!("n t"))], json!(naming)),
+        yes_no("plain", "brackets", "the (…) and […] in song names, like (feat. …) or [Radio Edit], in files and lists", "keep", "remove", s.plain),
         yes_no("lyrics", "lyrics", "puts the words of each song into its file, when they are known", "no", "yes", s.lyrics),
         yes_no("level", "same volume", "turns loud songs down, so all of them play about as loud", "no", "yes", s.level),
         gap(text_row("copyTo", "copy to", "a folder on a usb stick or mp3 player: the songs go there whenever it is plugged in", "")),
@@ -1261,23 +1262,105 @@ fn setting_rows(s: &Settings, server: bool) -> Vec<Row> {
     v
 }
 
-/// The page's own colours (the terminal has its own): id and name.
-const PALETTES: [(&str, &str); 14] = [
-    ("terminal", "terminal"),
-    ("light", "light"),
-    ("archlinux", "arch"),
-    ("covers", "covers"),
-    ("ocean", "ocean"),
-    ("violet", "violet"),
-    ("forest", "forest"),
-    ("sunset", "sunset"),
-    ("rose", "rose"),
-    ("gold", "gold"),
-    ("berry", "berry"),
-    ("mint", "mint"),
-    ("cherry", "cherry"),
-    ("graphite", "graphite"),
+/// The colours to choose from: id, name, and the two colours (the chosen and bold
+/// text, and what is new), as ui.html has them. "terminal" keeps the terminal's own;
+/// "light" and "covers" (made from the newest covers) are only for the page.
+const PALETTES: [(&str, &str, &str, &str); 14] = [
+    ("terminal", "terminal", "", ""),
+    ("light", "light", "", ""),
+    ("archlinux", "arch", "#1793d1", "#e5a50a"),
+    ("covers", "covers", "", ""),
+    ("ocean", "ocean", "#0a7cff", "#2ed3c6"),
+    ("violet", "violet", "#5b4ff5", "#ff5fa2"),
+    ("forest", "forest", "#17924c", "#b5d334"),
+    ("sunset", "sunset", "#f2581f", "#ff2d78"),
+    ("rose", "rose", "#d92a68", "#ffa3c0"),
+    ("gold", "gold", "#c98a00", "#ff5e1a"),
+    ("berry", "berry", "#8e2bd9", "#3f63fb"),
+    ("mint", "mint", "#0f9d8a", "#7be0a6"),
+    ("cherry", "cherry", "#d1202f", "#ff8a3d"),
+    ("graphite", "graphite", "#2a2a30", "#9a9aa6"),
 ];
+
+/// How many colours this terminal shows: 24 (any), 8 (256) or 0 (only its own 16).
+fn colour_depth() -> u8 {
+    let env = |k: &str| std::env::var(k).unwrap_or_default().to_lowercase();
+    let (ct, term, prog) = (env("COLORTERM"), env("TERM"), env("TERM_PROGRAM"));
+    if ct.contains("truecolor") || ct.contains("24bit") || term.contains("direct") || std::env::var_os("WT_SESSION").is_some() || ["iterm.app", "wezterm", "vscode", "ghostty"].contains(&prog.as_str()) {
+        24
+    } else if term.contains("256") {
+        8
+    } else {
+        0
+    }
+}
+
+/// The terminal's background is light (COLORFGBG "0;15").
+fn light_terminal() -> bool {
+    std::env::var("COLORFGBG").ok().and_then(|v| v.rsplit(';').next()?.parse::<u8>().ok()).is_some_and(|bg| bg == 7 || bg >= 9)
+}
+
+fn rgb(h: &str) -> Option<(u8, u8, u8)> {
+    let h = h.strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
+fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
+    let f = |v: u8| {
+        let v = v as f64 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+
+/// A colour as an escape code's part: "38;2;r;g;b" (or the nearest of 256).
+fn sgr_colour(fg: bool, (r, g, b): (u8, u8, u8), depth: u8) -> String {
+    let k = if fg { 38 } else { 48 };
+    if depth == 24 {
+        return format!("{k};2;{r};{g};{b}");
+    }
+    // the 6×6×6 cube of the 256 colours
+    let step = |v: u8| [0u8, 95, 135, 175, 215, 255].iter().enumerate().min_by_key(|(_, s)| (**s as i32 - v as i32).abs()).unwrap().0 as u16;
+    format!("{k};5;{}", 16 + 36 * step(r) + 6 * step(g) + step(b))
+}
+
+/// The two colours of a palette (the chosen, and what is new), or None for the terminal's own.
+fn palette_colours(set: &Settings) -> Option<((u8, u8, u8), (u8, u8, u8))> {
+    let (a, b) = match set.palette.as_str() {
+        "own" => set.palettes.iter().find(|p| p.id == "own").map(|p| (p.a.clone(), p.b.clone()))?,
+        id => PALETTES.iter().find(|p| p.0 == id).map(|p| (p.2.to_string(), p.3.to_string()))?,
+    };
+    let (mut a, mut b) = (rgb(&a)?, rgb(&b)?);
+    // like the page: the first colour must stand out from the background
+    let bg = if light_terminal() { 0.955 } else { 0.012 };
+    let contrast = |c| {
+        let (x, y) = (luminance(c), bg);
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    };
+    if contrast(a) < 3.0 && contrast(b) >= 3.0 {
+        std::mem::swap(&mut a, &mut b);
+    }
+    Some((a, b))
+}
+
+/// The screen in the palette's colours: bold text and the chosen in the first, what is
+/// new (yellow) in the second. Only for a terminal: the page colours what it gets itself.
+fn paint(frame: &str, set: &Settings, depth: u8) -> String {
+    let Some((a, b)) = palette_colours(set).filter(|_| depth > 0) else { return frame.to_string() };
+    let on = if luminance(a) > 0.3 { (0, 0, 0) } else { (255, 255, 255) };
+    frame
+        .replace("\x1b[1m", &format!("\x1b[1;{}m", sgr_colour(true, a, depth)))
+        .replace("\x1b[7m", &format!("\x1b[{};{}m", sgr_colour(true, on, depth), sgr_colour(false, a, depth)))
+        .replace("\x1b[33m", &format!("\x1b[{}m", sgr_colour(true, b, depth)))
+}
 
 struct Screen {
     link: Link,
@@ -1453,16 +1536,16 @@ impl Screen {
                 if self.lv().snap["os"] == "android" {
                     v.retain(|r| r.focus != Focus::Set("startAtLogin"));
                 }
-                if self.web {
-                    let mut pals: Vec<(String, Value)> = PALETTES.iter().map(|p| (p.1.to_string(), json!(p.0))).collect();
-                    if self.set.palettes.iter().any(|p| p.id == "own") {
-                        pals.push(("own".into(), json!("own")));
-                    }
-                    // what an older version chose, or nothing: the terminal's colours
-                    let now = if pals.iter().any(|p| p.1 == json!(self.set.palette)) { self.set.palette.as_str() } else { "terminal" };
-                    v.push(gap(pick_row("palette", "colours", "the colours of this page", &pals.iter().map(|(a, b)| (a.as_str(), b.clone())).collect::<Vec<_>>(), json!(now))));
-                    v.push(text_row("ownColours", "own colours", "two colours like #1793d1 #e5a50a: the chosen and the new", ""));
+                // a terminal cannot be light, nor read the covers
+                let mut pals: Vec<(String, Value)> = PALETTES.iter().filter(|p| self.web || !p.2.is_empty() || p.0 == "terminal").map(|p| (p.1.to_string(), json!(p.0))).collect();
+                if self.set.palettes.iter().any(|p| p.id == "own") {
+                    pals.push(("own".into(), json!("own")));
                 }
+                // what an older version chose, or nothing: the terminal's colours
+                let now = if pals.iter().any(|p| p.1 == json!(self.set.palette)) { self.set.palette.as_str() } else { "terminal" };
+                let hint = if self.web { "the colours of this page, ← → for the others" } else { "the colours of mp3mkr, ← → for the others" };
+                v.push(gap(pick_row("palette", "colours", hint, &pals.iter().map(|(a, b)| (a.as_str(), b.clone())).collect::<Vec<_>>(), json!(now))));
+                v.push(text_row("ownColours", "own colours", "two colours like #1793d1 #e5a50a: the chosen and the new", ""));
                 let quit = if self.server { ("quit", "stops the server, nobody can use mp3mkr until it is started again") } else { ("quit", "stops mp3mkr") };
                 v.push(acts(vec![quit]));
                 v
@@ -1918,6 +2001,8 @@ impl Screen {
                     put!(line, m, false);
                 }
                 Kind::Pick(opts, cur) => {
+                    // a long row of choices (the colours) stays in the column, with ‹ and ›
+                    let cols = if opts.len() >= 10 { (left + w + 2).min(cols) } else { cols };
                     let x0 = left + 2 + LABEL;
                     // numbers stand closer together, so all of them fit
                     let sp = if opts.len() < 6 { 1 } else { 0 };
@@ -1983,15 +2068,17 @@ impl Screen {
                             let pad = " ".repeat(w - width(&t));
                             t + &pad
                         };
-                        let mark = if !s.file.is_empty() {
-                            "[x]"
-                        } else if s.lost {
-                            "[-]"
-                        } else if s.why.is_empty() {
-                            "[ ]"
-                        } else {
-                            "[!]"
+                        let mark = match (!s.file.is_empty(), s.lost, s.why.is_empty(), self.set.plain) {
+                            (true, _, _, false) => "[x]",
+                            (true, _, _, true) => " ✓ ",
+                            (_, true, _, false) => "[-]",
+                            (_, true, _, true) => " - ",
+                            (_, _, true, false) => "[ ]",
+                            (_, _, true, true) => " · ",
+                            (.., false) => "[!]",
+                            _ => " ! ",
                         };
+                        let title = if self.set.plain { crate::text::plain_title(&s.title) } else { s.title.clone() };
                         if on && k == self.at {
                             now = lines.len();
                         }
@@ -2001,7 +2088,7 @@ impl Screen {
                                 "{ind}{} {} {} {} {}",
                                 c(DIM, &format!("{:>4}", i + 1)),
                                 c(if s.why.is_empty() { "" } else { RED }, mark),
-                                c(if on && k == self.at { REV } else if s.file.is_empty() { DIM } else { "" }, &cell(&s.title, tw)),
+                                c(if on && k == self.at { REV } else if s.file.is_empty() { DIM } else { "" }, &cell(&title, tw)),
                                 c(DIM, &cell(&s.artist, aw)),
                                 c(DIM, &format!("{time:>5}"))
                             ),
@@ -2557,6 +2644,7 @@ fn screen(link: &Link) -> i32 {
     let (mut gen, mut last, mut rest) = (0, String::new(), Vec::new());
     let mut alive = true;
     let mut still = Instant::now();
+    let depth = colour_depth();
     while !s.quit && alive && !quitting() && !term::ENDED.load(Ordering::SeqCst) {
         let now = {
             let l = live();
@@ -2568,7 +2656,7 @@ fn screen(link: &Link) -> i32 {
             s.update();
         }
         let (cols, rows) = term::size().unwrap_or((80, 24));
-        let frame = s.draw(cols, rows);
+        let frame = paint(&s.draw(cols, rows), &s.set, depth);
         if frame != last {
             outp!("{frame}");
             let _ = std::io::stdout().flush();
@@ -2790,6 +2878,34 @@ mod tests {
         assert!(s.quit);
     }
 
+    /// A palette tints the terminal's bold, chosen and new text; the terminal's own stays as it is.
+    #[test]
+    fn terminal_colours() {
+        let mut set = Settings::default();
+        let f = "\x1b[1mmp3mkr\x1b[0m \x1b[7m yes \x1b[0m \x1b[33m3 new\x1b[0m";
+        assert_eq!(paint(f, &set, 24), f);
+        set.palette = "sunset".into();
+        let p = paint(f, &set, 24);
+        assert!(p.contains("\x1b[1;38;2;242;88;31m") && p.contains("48;2;242;88;31m") && p.contains("\x1b[38;2;255;45;120m"), "{p:?}");
+        assert!(paint(f, &set, 8).contains("38;5;"));
+        assert_eq!(paint(f, &set, 0), f, "a terminal of 16 colours keeps its own");
+        set.palette = "light".into();
+        assert_eq!(paint(f, &set, 24), f, "only for the page");
+        set.palette = "own".into();
+        set.palettes = vec![Palette { id: "own".into(), name: "own".into(), a: "#2a2a30".into(), b: "#e5a50a".into() }];
+        assert!(paint(f, &set, 24).contains("1;38;2;229;165;10m"), "a colour too dark to read swaps with the other");
+        // the long row of colours stays within the middle column
+        let live = Live { snap: json!({"playlists": []}), ..Default::default() };
+        let mut s = Screen::with(Link { remote: None }, Arc::new(Mutex::new(live)), false);
+        s.page = Page::Settings;
+        assert!(s.rows().iter().any(|r| r.focus == Focus::Set("palette")));
+        let frame = s.draw(200, 60);
+        let line = frame.split("\x1b[2K").find(|l| l.contains("colours") && !l.contains("own")).unwrap();
+        let plain = regex::Regex::new("\x1b\\[[0-9;?]*[A-Za-z]").unwrap().replace_all(line, "").to_string();
+        assert!(width(plain.trim_end()) <= (200 - 60) / 2 + 60 + 2, "{plain:?}");
+        assert!(plain.contains('›') && !plain.contains("light"), "{plain:?}");
+    }
+
     /// Clicks and taps on the page do what the keys do.
     #[test]
     fn screen_clicks() {
@@ -2798,7 +2914,7 @@ mod tests {
         let mut s = Screen::with(Link { remote: None }, Arc::new(Mutex::new(live)), true);
         s.ps = ps;
         let place_in = |s: &Screen, h: &Hit, cols: usize| {
-            s.draw(cols, 30);
+            s.draw(cols, 40);
             s.hits.borrow().iter().enumerate().find_map(|(y, m)| m.iter().find(|x| x.2 == *h).map(|x| (y, x.0.min(cols - 1))))
         };
         let place = |s: &Screen, h: &Hit| place_in(s, h, 46);

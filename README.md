@@ -34,13 +34,19 @@ car stereos and phones.
   song's name, which it gets from the Internet Archive. Only songs whose name cannot be found are
   listed as taken off, with the reason YouTube gives.
 - A playlist's page lists every song: `[x]` downloaded, `[ ]` not yet, `[!]` failed,
-  `[-]` taken off YouTube. *Songs* on the first page lists every song of every playlist.
+  `[-]` taken off YouTube (with *brackets: remove* these are `✓`, `·`, `!` and `-`). *Songs*
+  on the first page lists every song of every playlist.
 - When a new version is out, *update* shows up on the first page: it puts the new version in
   place and starts it again. Nothing is changed before you choose it.
 - The page in the browser is the terminal version's own screen: it looks the same and works
   the same, with the keyboard, or with clicks, taps, the mouse wheel and swipes. Nothing on it
   moves. Fourteen colour palettes (terminal, light, Arch, one made from your newest covers, …)
-  and your own two colours.
+  and your own two colours. The terminal has them too, without light and covers, when it
+  shows more than its own 16 colours.
+- *brackets: remove* takes the (…) and […] parts off song names, like `(feat. …)` or
+  `[Radio Edit]`: "Paper Hearts (feat. Mira Holt)" becomes `Paper Hearts.mp3`, with
+  that title in the tags too. Existing files are renamed; a song a playlist has twice is
+  `Name.mp3` and `Name 2.mp3`. *keep* (the first choice) puts everything back.
 - Song lists can be searched. Downloads can be paused.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
@@ -103,8 +109,7 @@ same screen.
 A playlist's page has check & sync, redo (songs from older versions again, for the better
 sound), open, remove, delete, its folder and the list of its songs. *Settings* has the
 automatic checks (every so many minutes, at a time of day), what happens with changes, sound
-quality, covers, file names, lyrics, same volume and copy to; on the page also its colours and
-*quit*. With *when closed: keep checking*, a copy without a screen goes on after you quit;
+quality, covers, file names, brackets, lyrics, same volume, copy to, the colours and *quit*. With *when closed: keep checking*, a copy without a screen goes on after you quit;
 `stop` ends it.
 
 Commands for scripts and servers:
