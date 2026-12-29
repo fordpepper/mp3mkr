@@ -280,7 +280,7 @@ pub fn main(args: Vec<String>) -> i32 {
         crate::sync::kill_all();
         stop_app();
         let s = cur();
-        if cmd.is_empty() && s.background && s.has_schedule() {
+        if cmd.is_empty() && s.background && (s.has_schedule() || !s.copy_to.is_empty()) {
             go_on_checking(o.port);
         }
     }
@@ -320,25 +320,31 @@ fn exe_name() -> String {
 /// Runs mp3mkr in this process, or uses the one already running.
 fn connect(port: u16) -> Result<Link, String> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    match TcpListener::bind(addr) {
+    let resumed = crate::doze::resumed();
+    match crate::doze::listener().map(Ok).unwrap_or_else(|| TcpListener::bind(addr)) {
         Ok(l) => {
             let cdir = crate::setup_dirs(APP_NAME);
             crate::open_log(&cdir);
             crate::TERMINAL.store(true, Ordering::SeqCst);
             load_config();
             crate::platform::init();
-            logf!(
-                "mp3mkr {} ({}) started in the terminal on {}/{}, {}, settings in {}",
-                VERSION,
-                crate::http::build_tag(),
-                crate::os_name(),
-                crate::platform::arch_name(),
-                local_now().strftime("%-d %b %Y"),
-                cdir.display()
-            );
+            match resumed {
+                Some(r) => logf!("Going on ({})", r.why),
+                None => logf!(
+                    "mp3mkr {} ({}) started in the terminal on {}/{}, {}, settings in {}",
+                    VERSION,
+                    crate::http::build_tag(),
+                    crate::os_name(),
+                    crate::platform::arch_name(),
+                    local_now().strftime("%-d %b %Y"),
+                    cdir.display()
+                ),
+            }
             start_pusher();
             std::thread::spawn(crate::tools::setup);
             std::thread::spawn(crate::sched::scheduler);
+            crate::update::watch();
+            crate::copy::watch();
             // the page stays available, so opening the normal app shows the same
             std::thread::spawn(move || crate::http::serve(l));
             Ok(Link { remote: None })
@@ -365,7 +371,7 @@ fn help() -> i32 {
          {e} add LINK [FOLDER]     add a playlist (-flat: no folder of its own, -sync: sync it now)\n  \
          {e} sync [NAME…|all]      download what is new, remove what is gone\n  \
          {e} check [NAME…]         look for changes without downloading\n  \
-         {e} songs NAME            the songs of a playlist: [x] downloaded, [ ] not, [-] taken off YouTube,\n                            [=] an upload taken off whose song the playlist has twice\n  \
+         {e} songs NAME            the songs of a playlist: [x] downloaded, [ ] not, [!] failed, [-] taken off YouTube\n  \
          {e} preview LINK          show which YouTube version each song would get\n  \
          {e} remove NAME [-delete] stop syncing it (-delete: also delete its songs)\n  \
          {e} logs [-f]             what happened (-f: keep following)\n  \
@@ -848,7 +854,6 @@ fn cmd_songs(link: &Link, a: &[String]) -> i32 {
     }
     for (i, s) in song_list(&v).iter().enumerate() {
         let (mark, end) = match (s.file.is_empty(), s.why.is_empty()) {
-            _ if s.twin => ("[=]".into(), st.d(&s.why)),
             (false, _) => (st.c(GREEN, "[x]"), st.d(&crate::sync::mmss(s.dur))),
             (_, true) => ("[ ]".into(), String::new()),
             _ => (st.c(RED, if s.lost { "[-]" } else { "[!]" }), st.c(RED, &s.why)),
@@ -866,7 +871,7 @@ fn preview(a: &[String]) -> i32 {
     };
     let service = sources::detect_service(url);
     if service.is_empty() {
-        eprintln!("not an Apple Music, Spotify or YouTube (Music) playlist link");
+        eprintln!("not a playlist link of Apple Music, Spotify, YouTube (Music), Deezer, SoundCloud or TIDAL");
         return 2;
     }
     crate::setup_dirs(APP_NAME);
@@ -972,13 +977,18 @@ mod term {
         ENDED.store(true, Ordering::SeqCst);
     }
 
-    pub fn raw() -> Option<Raw> {
+    /// `saved`: the settings from before the screen, when it was there already.
+    pub fn raw(saved: &str) -> Option<Raw> {
         unsafe {
             let mut t: libc::termios = std::mem::zeroed();
             if libc::tcgetattr(0, &mut t) != 0 {
                 return None;
             }
-            let old = t;
+            let mut old = t;
+            let b: Vec<u8> = (0..saved.len() / 2).filter_map(|i| u8::from_str_radix(saved.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
+            if b.len() == std::mem::size_of::<libc::termios>() {
+                std::ptr::copy_nonoverlapping(b.as_ptr(), &mut old as *mut libc::termios as *mut u8, b.len());
+            }
             libc::cfmakeraw(&mut t);
             if libc::tcsetattr(0, libc::TCSANOW, &t) != 0 {
                 return None;
@@ -987,6 +997,14 @@ mod term {
                 libc::signal(s, on_end as extern "C" fn(libc::c_int) as libc::sighandler_t);
             }
             Some(Raw(old))
+        }
+    }
+
+    impl Raw {
+        /// The settings to put back, as text.
+        pub fn saved(&self) -> String {
+            let b = unsafe { std::slice::from_raw_parts(&self.0 as *const libc::termios as *const u8, std::mem::size_of::<libc::termios>()) };
+            b.iter().map(|x| format!("{x:02x}")).collect()
         }
     }
 
@@ -1027,7 +1045,13 @@ mod term {
 
     pub struct Raw(u32);
 
-    pub fn raw() -> Option<Raw> {
+    impl Raw {
+        pub fn saved(&self) -> String {
+            String::new()
+        }
+    }
+
+    pub fn raw(_saved: &str) -> Option<Raw> {
         unsafe {
             let h = GetStdHandle(IN);
             let mut m = 0u32;
@@ -1112,6 +1136,8 @@ enum Page {
 /// What the keyboard acts on.
 #[derive(Clone, PartialEq, Debug)]
 enum Focus {
+    /// the big button: check and sync
+    Big,
     Link,
     /// a playlist on the main page, by id
     List(String),
@@ -1143,7 +1169,10 @@ enum Hit {
 }
 
 enum Kind {
-    Link,
+    /// the link box: big while there is no playlist yet, then one line
+    Link(bool),
+    /// the big button and what it runs
+    Big(Act),
     List(Box<Playlist>),
     Acts(Vec<Act>),
     /// a setting with choices: what each one saves, and the one that counts now
@@ -1163,7 +1192,6 @@ struct Row {
 }
 
 /// A song on a playlist's page. `why`: the reason it failed. `lost`: taken off YouTube.
-/// `twin`: its upload was taken off, but the playlist has the song as another upload.
 /// `list`: the playlist, on the page of every song.
 #[derive(Default)]
 struct Song {
@@ -1173,12 +1201,14 @@ struct Song {
     file: String,
     why: String,
     lost: bool,
-    twin: bool,
     list: String,
 }
 
 /// The column the choices start in.
 const LABEL: usize = 16;
+
+/// Where playlists can come from.
+const SERVICES: &str = "a playlist from apple music, spotify, youtube music, deezer, soundcloud or tidal";
 
 fn pick_row(key: &'static str, label: &'static str, hint: &str, opts: &[(&str, Value)], now: Value) -> Row {
     let cur = opts.iter().position(|o| o.1 == now);
@@ -1224,7 +1254,9 @@ fn setting_rows(s: &Settings, server: bool) -> Vec<Row> {
         pick_row("coverPx", "cover size", "pixels of the pictures in new songs", &[("500", json!(0)), ("600", json!(600)), ("1000", json!(1000))], json!(cover)),
         Row { focus: Focus::Set("workers"), label: "at once", hint: "downloads at the same time, fewer need less memory".into(), kind: Kind::Pick(at_once, Some(s.workers.clamp(0, 8) as usize)), gap: false },
         pick_row("naming", "file names", "", &[("title", json!("t")), ("artist - title", json!("ar - t")), ("01 title", json!("n t"))], json!(naming)),
-        text_row("pattern", "pattern", "t title, ar artist, a album, n number, y year, g genre", ""),
+        yes_no("lyrics", "lyrics", "puts the words of each song into its file, when they are known", "no", "yes", s.lyrics),
+        yes_no("level", "same volume", "turns loud songs down, so all of them play about as loud", "no", "yes", s.level),
+        gap(text_row("copyTo", "copy to", "a folder on a usb stick or mp3 player: the songs go there whenever it is plugged in", "")),
     ]);
     v
 }
@@ -1291,6 +1323,8 @@ struct Screen {
     at: usize,
     pasting: bool,
     quit: bool,
+    /// a page of the web to open in the browser (on the phone: the new version)
+    go: String,
 }
 
 impl Screen {
@@ -1299,9 +1333,9 @@ impl Screen {
     }
 
     fn with(link: Link, live: Arc<Mutex<Live>>, web: bool) -> Screen {
-        let (toast, root) = {
+        let (toast, root, flat, none) = {
             let l = live.lock().unwrap_or_else(|e| e.into_inner());
-            (l.toast.as_ref().map(|t| t.1), default_root(&l.snap))
+            (l.toast.as_ref().map(|t| t.1), default_root(&l.snap), l.snap["lastFlat"] == true, sources::arr(&l.snap["playlists"]).is_empty())
         };
         Screen {
             link,
@@ -1316,8 +1350,9 @@ impl Screen {
             paused: false,
             input: String::new(),
             path: tilde(&root),
-            flat: false,
-            focus: Focus::Link,
+            flat,
+            // the biggest thing first: check and sync, or before there is a playlist the link
+            focus: if none { Focus::Link } else { Focus::Big },
             act: 0,
             edit: None,
             typed: String::new(),
@@ -1334,11 +1369,53 @@ impl Screen {
             at: 0,
             pasting: false,
             quit: false,
+            go: String::new(),
         }
     }
 
     fn lv(&self) -> std::sync::MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Where the cursor is, to come back to after waiting with little memory.
+    fn focus_word(&self) -> String {
+        match &self.focus {
+            Focus::Link => "link".into(),
+            Focus::List(id) => format!("list:{id}"),
+            Focus::Acts => format!("acts:{}", self.act),
+            _ => "big".into(),
+        }
+    }
+
+    fn set_focus_word(&mut self, w: &str) {
+        let f = match w.split_once(':') {
+            Some(("list", id)) => Focus::List(id.to_string()),
+            Some(("acts", n)) => {
+                self.act = n.parse().unwrap_or(0);
+                Focus::Acts
+            }
+            _ if w == "link" => Focus::Link,
+            _ => Focus::Big,
+        };
+        if self.rows().iter().any(|r| r.focus == f) {
+            self.focus = f;
+        }
+    }
+
+    /// Only the main page, as it is, with nothing typed or asked: it is shown again
+    /// the same after waiting with little memory.
+    fn may_doze(&self) -> bool {
+        self.page == Page::Main
+            && !self.web
+            && self.link.remote.is_none()
+            && self.edit.is_none()
+            && self.typed.is_empty()
+            && self.input.is_empty()
+            && self.confirm.is_none()
+            && self.adding.is_none()
+            && !self.syncing
+            && !self.pasting
+            && matches!(self.focus, Focus::Big | Focus::Link | Focus::List(_) | Focus::Acts)
     }
 
     fn say(&mut self, s: &str, col: &'static str) {
@@ -1359,6 +1436,12 @@ impl Screen {
         } else {
             ("pause", "stops the downloads until you go on")
         }
+    }
+
+    /// The newer version of mp3mkr that can take this one's place.
+    fn update_to(&self) -> Option<String> {
+        let v = sources::s(&self.lv().snap["update"]["version"]);
+        (!v.is_empty()).then_some(v)
     }
 
     /// The page from top to bottom.
@@ -1393,28 +1476,38 @@ impl Screen {
                 ]
             }
             Page::Main => {
-                let mut v = vec![Row { focus: Focus::Link, label: "", hint: String::new(), kind: Kind::Link, gap: false }];
+                let link = |big| Row { focus: Focus::Link, label: "add", hint: SERVICES.into(), kind: Kind::Link(big), gap: false };
+                // the biggest thing: the button that checks and syncs; before there is a playlist, the link
+                let mut v = vec![if self.ps.is_empty() {
+                    link(true)
+                } else {
+                    let a = if self.syncing { self.pause_word() } else { ("check & sync", "looks at every playlist, downloads what is new and removes what is gone") };
+                    Row { focus: Focus::Big, label: "", hint: String::new(), kind: Kind::Big(a), gap: false }
+                }];
                 for (i, p) in self.ps.iter().enumerate() {
                     v.push(Row { focus: Focus::List(p.id.clone()), label: "", hint: String::new(), kind: Kind::List(Box::new(p.clone())), gap: i == 0 });
                 }
                 let mut a = Vec::new();
                 if !self.ps.is_empty() {
-                    a.push(if self.syncing { self.pause_word() } else { ("sync all", "downloads what is new in every playlist") });
-                    a.push(("check downloads", "looks which songs are there and which are not"));
                     a.push(("songs", "every song of every playlist"));
                 }
-                a.push(("settings", "when to check, quality, file names"));
+                a.push(("settings", "when to check, quality, lyrics, copying"));
+                if self.update_to().is_some() {
+                    a.push(("update", ""));
+                }
                 v.push(acts(a));
-                v.push(gap(text_row("path", "path", "where new playlists are saved", "")));
+                if !self.ps.is_empty() {
+                    v.push(gap(link(false)));
+                }
+                let path = text_row("path", "path", "where new playlists are saved", "");
+                v.push(if self.ps.is_empty() { gap(path) } else { path });
                 v.push(yes_no("flat", "own folder", "whether a new playlist gets a folder of its own", "yes", "no", self.flat));
                 v
             }
             Page::List(_) => {
                 let Some(p) = self.open() else { return Vec::new() };
-                let mut a = vec![
-                    if p.state == "syncing" { self.pause_word() } else { ("sync", "downloads what is new, removes what is gone") },
-                    ("check", "looks which songs are there and which are not"),
-                ];
+                let big = if p.state == "syncing" { self.pause_word() } else { ("check & sync", "looks at the playlist, downloads what is new and removes what is gone") };
+                let mut a = Vec::new();
                 if self.old_sound > 0 {
                     a.push(("redo", "downloads songs from older versions again, for the better sound"));
                 }
@@ -1425,6 +1518,7 @@ impl Screen {
                 a.extend([("remove", "stops syncing it, its songs stay"), ("delete", "stops syncing it and deletes its songs")]);
                 let (show, cur) = self.show_choices();
                 vec![
+                    Row { focus: Focus::Big, label: "", hint: String::new(), kind: Kind::Big(big), gap: false },
                     acts(a),
                     gap(text_row("folder", "folder", "enter moves its songs there", "")),
                     yes_no("ownFolder", "own folder", "a folder with its name inside that one", "yes", "no", p.dir == "."),
@@ -1468,6 +1562,14 @@ impl Screen {
         // a moved folder moves files: only Enter does that
         if self.focus != Focus::Set("folder") {
             self.save_text();
+        }
+        // the path is kept for the next start
+        if self.focus == Focus::Set("path") && f != self.focus {
+            if let Ok(root) = self.folder(&self.path) {
+                if root != default_root(&self.lv().snap) {
+                    self.post("/api/where", json!({"root": root}));
+                }
+            }
         }
         self.edit = None;
         self.focus = f;
@@ -1615,13 +1717,18 @@ impl Screen {
         // things to run say what they do, also while something is going on
         if let Some(Row { kind: Kind::Acts(a), .. }) = &row {
             if let Some(a) = a.get(self.act).filter(|a| self.act > 0 || !self.syncing || a.0 == "settings") {
+                if a.0 == "update" {
+                    return (format!("puts mp3mkr {} in place of this one and starts it again", self.update_to().unwrap_or_default()), DIM);
+                }
                 return (a.1.into(), DIM);
             }
+        }
+        if let (Some(Row { kind: Kind::Big(a), .. }), false) = (&row, self.syncing) {
+            return (a.1.into(), DIM);
         }
         if let (Focus::Songs, Some((_, s))) = (&self.focus, self.shown().get(self.at)) {
             let list = if s.list.is_empty() { String::new() } else { format!("{} · ", s.list) };
             return match (s.why.is_empty(), s.file.is_empty()) {
-                _ if s.twin => (s.why.to_lowercase(), DIM),
                 (false, _) => (s.why.to_lowercase(), RED),
                 (_, true) => (format!("{list}not downloaded yet"), DIM),
                 _ => (format!("{list}{}", s.file), DIM),
@@ -1641,8 +1748,12 @@ impl Screen {
             }
             return (s, DIM);
         }
+        let copy = self.lv().snap["copy"].clone();
+        if copy.is_object() {
+            return (format!("copying to {} {}/{}", sources::s(&copy["to"]), sources::n(&copy["done"]), sources::n(&copy["todo"])), DIM);
+        }
         match &self.focus {
-            Focus::Link if self.ps.is_empty() => ("apple music, spotify or youtube music".into(), DIM),
+            Focus::Link if self.ps.is_empty() => (SERVICES.into(), DIM),
             Focus::List(id) => match self.ps.iter().find(|p| p.id == *id) {
                 Some(p) if !p.error.is_empty() => (p.error.clone(), RED),
                 Some(p) => (tilde(&p.folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()), DIM),
@@ -1654,8 +1765,10 @@ impl Screen {
 
     fn help(&self) -> String {
         let what = match self.row().map(|r| r.kind) {
-            Some(Kind::Link) if self.input.is_empty() && !self.ps.is_empty() => "enter syncs all",
-            Some(Kind::Link) => "enter downloads",
+            Some(Kind::Big(("pause", _))) => "enter pauses",
+            Some(Kind::Big(("resume", _))) => "enter goes on",
+            Some(Kind::Big(_)) => "enter checks and syncs",
+            Some(Kind::Link(_)) => "enter downloads",
             Some(Kind::List(_)) => "enter opens",
             Some(Kind::Acts(_)) => "← → picks · enter runs",
             Some(Kind::Pick(..)) => "← → changes",
@@ -1677,7 +1790,8 @@ impl Screen {
             "everyMin" => self.set.every_min.to_string(),
             "dailyAt" if self.set.daily_at.is_empty() => "off".into(),
             "dailyAt" => self.set.daily_at.clone(),
-            "pattern" => crate::names::name_template(&self.set.naming),
+            "copyTo" if self.set.copy_to.is_empty() => "off".into(),
+            "copyTo" => tilde(&self.set.copy_to),
             "folder" => self.open().map(|p| tilde(&p.root)).unwrap_or_default(),
             "path" => self.path.clone(),
             "find" => self.find.clone(),
@@ -1739,7 +1853,7 @@ impl Screen {
             }
             let label = c(if on { BOLD } else { DIM }, &format!("{:<LABEL$}", r.label));
             match r.kind {
-                Kind::Link => {
+                Kind::Link(true) => {
                     let inner = w - 4;
                     let text = tail(&self.input, inner - 1);
                     let shown = if text.is_empty() { fit("paste a playlist link", inner) } else { text.clone() };
@@ -1750,6 +1864,24 @@ impl Screen {
                     }
                     put!(format!("{ind}│ {}{pad} │", if text.is_empty() { c(DIM, &shown) } else { shown }), whole(Hit::Row(Focus::Link)), true);
                     put!(format!("{ind}╰{}╯", "─".repeat(w - 2)), whole(Hit::Row(Focus::Link)), true);
+                }
+                Kind::Link(false) => {
+                    let text = tail(&self.input, cols.saturating_sub(left + LABEL + 5));
+                    if on {
+                        cursor = Some((lines.len(), left + LABEL + 4 + width(&text)));
+                    }
+                    let shown = if text.is_empty() { c(DIM, &fit("paste a playlist link", cols.saturating_sub(left + LABEL + 5))) } else { text };
+                    put!(format!("{ind}  {label} {shown}"), whole(Hit::Row(Focus::Link)), true);
+                }
+                Kind::Big((name, _)) => {
+                    // a button as wide as the page, the one thing in a box
+                    let edge = if on { "" } else { DIM };
+                    let name = fit(name, w - 6);
+                    let room = w - 2 - width(&name) - 2;
+                    let label = c(if on { REV } else { BOLD }, &format!(" {name} "));
+                    put!(format!("{ind}{}", c(edge, &format!("╭{}╮", "─".repeat(w - 2)))), whole(Hit::Row(Focus::Big)), false);
+                    put!(format!("{ind}{}{}{label}{}{}", c(edge, "│"), " ".repeat(room / 2), " ".repeat(room - room / 2), c(edge, "│")), whole(Hit::Row(Focus::Big)), false);
+                    put!(format!("{ind}{}", c(edge, &format!("╰{}╯", "─".repeat(w - 2)))), whole(Hit::Row(Focus::Big)), false);
                 }
                 Kind::List(p) => {
                     let nw = (w / 2 - 2).min(28);
@@ -1851,9 +1983,7 @@ impl Screen {
                             let pad = " ".repeat(w - width(&t));
                             t + &pad
                         };
-                        let mark = if s.twin {
-                            "[=]"
-                        } else if !s.file.is_empty() {
+                        let mark = if !s.file.is_empty() {
                             "[x]"
                         } else if s.lost {
                             "[-]"
@@ -1870,7 +2000,7 @@ impl Screen {
                             format!(
                                 "{ind}{} {} {} {} {}",
                                 c(DIM, &format!("{:>4}", i + 1)),
-                                c(if s.why.is_empty() || s.twin { "" } else { RED }, mark),
+                                c(if s.why.is_empty() { "" } else { RED }, mark),
                                 c(if on && k == self.at { REV } else if s.file.is_empty() { DIM } else { "" }, &cell(&s.title, tw)),
                                 c(DIM, &cell(&s.artist, aw)),
                                 c(DIM, &format!("{time:>5}"))
@@ -1883,10 +2013,34 @@ impl Screen {
             }
         }
 
+        // a line too long for the window goes on two (a phone, a small terminal)
+        let two = |s: &str, sep: &str, code: &str| -> Vec<String> {
+            if width(s) <= cols.saturating_sub(2) {
+                return vec![center(s, code)];
+            }
+            // split where both halves are about as long
+            let parts: Vec<&str> = s.split(sep).collect();
+            let best = (1..parts.len()).min_by_key(|&k| width(&parts[..k].join(sep)).max(width(&parts[k..].join(sep))));
+            match best {
+                Some(k) => vec![center(&parts[..k].join(sep), code), center(&parts[k..].join(sep), code)],
+                None => vec![center(s, code)],
+            }
+        };
         let (s, col) = self.status();
-        let foot = [String::new(), center(&s, col), String::new(), center(&self.help(), DIM)];
+        let (said, help) = (two(&s, " ", col), two(&self.help(), " · ", DIM));
         let back = if self.page == Page::Main { Vec::new() } else { whole(Hit::Back) };
-        let foot_marks = [Vec::new(), Vec::new(), Vec::new(), back];
+        let mut foot = vec![String::new()];
+        let mut foot_marks = vec![Vec::new()];
+        for l in said {
+            foot.push(l);
+            foot_marks.push(Vec::new());
+        }
+        foot.push(String::new());
+        foot_marks.push(Vec::new());
+        for l in help {
+            foot.push(l);
+            foot_marks.push(back.clone());
+        }
         // a page that is too long moves with the chosen row; the last lines stay
         let room = rows.saturating_sub(foot.len());
         let skip = (now + 1).saturating_sub(room / 2).min(lines.len().saturating_sub(room));
@@ -1928,8 +2082,8 @@ impl Screen {
                 if self.focus != f {
                     self.go_to(f.clone());
                 }
-                if matches!(f, Focus::List(_)) {
-                    self.enter(None);
+                if matches!(f, Focus::List(_) | Focus::Big) {
+                    self.enter(confirmed);
                 }
             }
             Hit::Act(i) => {
@@ -1990,7 +2144,7 @@ impl Screen {
 
     /// Whether the chosen row takes text.
     fn typing(&self) -> bool {
-        matches!(self.row().map(|r| r.kind), Some(Kind::Link) | Some(Kind::Text(_)))
+        matches!(self.row().map(|r| r.kind), Some(Kind::Link(_)) | Some(Kind::Text(_)))
     }
 
     /// The text the keyboard edits right now, if any.
@@ -2002,7 +2156,7 @@ impl Screen {
                 self.at = 0;
                 Some(&mut self.find)
             }
-            Focus::Set(key @ ("everyMin" | "dailyAt" | "pattern" | "folder" | "ownColours")) => {
+            Focus::Set(key @ ("everyMin" | "dailyAt" | "folder" | "ownColours" | "copyTo")) => {
                 let saved = self.saved(key);
                 let e = self.edit.get_or_insert(saved);
                 if e == "off" {
@@ -2036,8 +2190,14 @@ impl Screen {
                 let t = if off { String::new() } else if t.len() == 4 && t.contains(':') { format!("0{t}") } else { t };
                 self.post("/api/settings", json!({"dailyAt": t}));
             }
-            "pattern" => {
-                self.post("/api/settings", json!({"naming": t}));
+            "copyTo" => {
+                let t = if off { String::new() } else { untilde(&t) };
+                if !t.is_empty() && !Path::new(&t).is_absolute() {
+                    self.say("type the whole path, like /run/media/you/STICK/Music", RED);
+                    self.edit = Some(tilde(&t));
+                } else {
+                    self.post("/api/settings", json!({"copyTo": t}));
+                }
             }
             "folder" => match self.folder(&t) {
                 Ok(_) => self.move_to(&t, None),
@@ -2094,7 +2254,10 @@ impl Screen {
         }
         let val = opts.swap_remove(j).1;
         match key {
-            "flat" => self.flat = val == true,
+            "flat" => {
+                self.flat = val == true;
+                self.post("/api/where", json!({"flat": self.flat}));
+            }
             "show" => {
                 self.show = ["all", "here", "missing"][j];
                 self.at = 0;
@@ -2148,6 +2311,11 @@ impl Screen {
     fn enter(&mut self, confirmed: Option<&'static str>) {
         match self.focus.clone() {
             Focus::List(id) => self.turn_to(Page::List(id)),
+            Focus::Big => {
+                if let Some(Row { kind: Kind::Big(a), .. }) = self.row() {
+                    self.run(a.0, confirmed == Some(a.0));
+                }
+            }
             Focus::Acts => {
                 if let Some(Row { kind: Kind::Acts(a), .. }) = self.row() {
                     if let Some(a) = a.get(self.act) {
@@ -2160,17 +2328,11 @@ impl Screen {
             Focus::Set(_) => self.save_text(),
             Focus::Songs => {}
             Focus::Link if self.adding.is_some() => {}
-            Focus::Link if self.input.trim().is_empty() => {
-                if self.ps.is_empty() {
-                    self.say("paste a link first", DIM);
-                } else {
-                    self.run("sync all", false);
-                }
-            }
+            Focus::Link if self.input.trim().is_empty() => self.say("paste a link first", DIM),
             Focus::Link => {
                 let url = self.input.trim().to_string();
                 if sources::detect_service(&url).is_empty() {
-                    self.say("that is not an apple music, spotify or youtube music playlist", RED);
+                    self.say("that is not a playlist of apple music, spotify, youtube music, deezer, soundcloud or tidal", RED);
                 } else if let Err(e) = self.folder(&self.path) {
                     self.go_to(Focus::Set("path"));
                     self.say(e, RED);
@@ -2198,14 +2360,17 @@ impl Screen {
             "pause" | "resume" => {
                 self.post("/api/pause", json!({"pause": what == "pause"}));
             }
-            "sync all" => {
-                self.post("/api/sync", json!({}));
-            }
-            "sync" => {
+            "check & sync" => {
                 self.post("/api/sync", json!({"id": id}));
             }
-            "check" | "check downloads" => {
-                self.post("/api/check", json!({"id": id, "force": true}));
+            "update" => {
+                if let Some(v) = self.post("/api/update", json!({})) {
+                    // the phone app gets the new version from the browser
+                    if let Some(u) = v["open"].as_str() {
+                        self.go = u.to_string();
+                    }
+                    self.say("getting the new version", DIM);
+                }
             }
             "redo" => {
                 self.post("/api/renew", json!({"id": id}));
@@ -2338,7 +2503,6 @@ fn song_list(v: &Value) -> Vec<Song> {
             file: sources::s(&x["file"]),
             why: sources::s(&x["why"]),
             lost: x["lost"] == true,
-            twin: x["twin"] == true,
             list: sources::s(&x["list"]),
         })
         .collect()
@@ -2357,11 +2521,16 @@ fn tail(s: &str, w: usize) -> String {
 
 /// The terminal version: one screen for the link, the playlists and the settings.
 fn screen(link: &Link) -> i32 {
-    let Some(raw) = term::raw() else {
+    // after waiting with little memory, the screen is still there
+    let resumed = crate::doze::resumed().filter(|r| !r.tios.is_empty() && link.remote.is_none());
+    let Some(raw) = term::raw(resumed.map(|r| r.tios.as_str()).unwrap_or("")) else {
         eprintln!("This terminal cannot show the screen: use a command, see {} help", exe_name());
         return 2;
     };
-    outp!("\x1b[?1049h\x1b[?2004h");
+    if resumed.is_none() {
+        outp!("\x1b[?1049h");
+    }
+    outp!("\x1b[?2004h");
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
@@ -2372,10 +2541,22 @@ fn screen(link: &Link) -> i32 {
         }
     });
     let mut s = Screen::new(link.clone());
-    // fresh states: a quick look for changes, nothing is downloaded
-    s.post("/api/check", json!({}));
+    match resumed {
+        Some(r) => {
+            s.update();
+            s.set_focus_word(&r.focus);
+            if r.why == "end" {
+                term::ENDED.store(true, Ordering::SeqCst);
+            }
+        }
+        // fresh states: a quick look for changes, nothing is downloaded
+        None => {
+            s.post("/api/check", json!({}));
+        }
+    }
     let (mut gen, mut last, mut rest) = (0, String::new(), Vec::new());
     let mut alive = true;
+    let mut still = Instant::now();
     while !s.quit && alive && !quitting() && !term::ENDED.load(Ordering::SeqCst) {
         let now = {
             let l = live();
@@ -2392,11 +2573,24 @@ fn screen(link: &Link) -> i32 {
             outp!("{frame}");
             let _ = std::io::stdout().flush();
             last = frame;
+            still = Instant::now();
+        }
+        // nothing for a while: wait with little memory, the screen stays as it is
+        if still.elapsed() >= Duration::from_secs(crate::doze::AFTER as u64) && s.may_doze() && crate::sched::may_doze(1) {
+            if let Ok(b) = rx.try_recv() {
+                rest.extend(b); // a key just now goes first
+                rest = s.keys(&rest);
+                continue;
+            }
+            let at = crate::sched::next_check().map(|t| t.unix_ms() / 1000).unwrap_or(0);
+            crate::doze::wait(at, &cur().copy_to, Some((raw.saved(), s.focus_word())));
+            still = Instant::now(); // it could not: later again
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(b) => {
                 rest.extend(b);
                 rest = s.keys(&rest);
+                still = Instant::now();
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => break,
@@ -2510,10 +2704,13 @@ pub fn web_window(mut w: std::net::TcpStream, cols: usize, rows: usize, open: &s
             s.update();
         }
         let frame = s.draw(cols, rows);
-        if frame != last {
+        if frame != last || !s.go.is_empty() {
             let own = s.set.palettes.iter().find(|p| p.id == "own").map(|p| json!([p.a, p.b])).unwrap_or(Value::Null);
             let palette = if s.set.palette.is_empty() { "terminal" } else { s.set.palette.as_str() };
-            let msg = json!({"t": frame, "f": *s.fields.borrow(), "k": s.typing(), "m": s.page == Page::Main, "p": palette, "o": own});
+            let mut msg = json!({"t": frame, "f": *s.fields.borrow(), "k": s.typing(), "m": s.page == Page::Main, "p": palette, "o": own});
+            if !s.go.is_empty() {
+                msg["go"] = json!(std::mem::take(&mut s.go));
+            }
             ok = w.write_all(format!("event: frame\ndata: {msg}\n\n").as_bytes()).is_ok();
             last = frame;
             sent = Instant::now();
@@ -2600,17 +2797,26 @@ mod tests {
         let live = Live { snap: json!({"playlists": ps}), ..Default::default() };
         let mut s = Screen::with(Link { remote: None }, Arc::new(Mutex::new(live)), true);
         s.ps = ps;
-        let place = |s: &Screen, h: &Hit| {
-            s.draw(46, 30);
-            s.hits.borrow().iter().enumerate().find_map(|(y, m)| m.iter().find(|x| x.2 == *h).map(|x| (y, x.0.min(45))))
+        let place_in = |s: &Screen, h: &Hit, cols: usize| {
+            s.draw(cols, 30);
+            s.hits.borrow().iter().enumerate().find_map(|(y, m)| m.iter().find(|x| x.2 == *h).map(|x| (y, x.0.min(cols - 1))))
         };
+        let place = |s: &Screen, h: &Hit| place_in(s, h, 46);
+        // the biggest thing is the button that checks and syncs, and it comes first
+        assert_eq!(s.focus, Focus::Big);
+        let (yb, _) = place(&s, &Hit::Row(Focus::Big)).unwrap();
+        let (yl, _) = place(&s, &Hit::Row(Focus::Link)).unwrap();
+        assert!(yb < yl);
+        assert_eq!(s.hits.borrow().iter().filter(|m| m.iter().any(|x| x.2 == Hit::Row(Focus::Big))).count(), 3);
+        assert_eq!(s.hits.borrow().iter().filter(|m| m.iter().any(|x| x.2 == Hit::Row(Focus::Link))).count(), 1, "adding is one line");
         // the row of things to run goes on in the next line when it does not fit
-        let (y1, _) = place(&s, &Hit::Act(0)).unwrap();
-        let (y4, _) = place(&s, &Hit::Act(3)).unwrap();
-        assert!(y4 > y1, "settings in a line of its own");
-        let (y, x) = place(&s, &Hit::Act(3)).unwrap();
+        let (y1, _) = place_in(&s, &Hit::Act(0), 18).unwrap();
+        let (y2, _) = place_in(&s, &Hit::Act(1), 18).unwrap();
+        assert!(y2 > y1, "settings in a line of its own");
+        let (y, x) = place(&s, &Hit::Act(1)).unwrap();
         s.click(y, x);
         assert_eq!(s.page, Page::Settings);
+        assert!(!s.rows().iter().any(|r| r.focus == Focus::Set("pattern")));
         // a choice; the colours of the page are there, and quitting asks twice
         assert!(s.rows().iter().any(|r| r.focus == Focus::Set("palette")));
         let (y, x) = place(&s, &Hit::Act(0)).unwrap();

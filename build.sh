@@ -106,7 +106,7 @@ build() {
   cp "target/$T/release/mp3mkr$x" "$OUT"
 }
 macapp() { cargo run -q --release --bin macapp -- "$@"; }
-mkdir -p dist
+mkdir -p dist build
 V=$MP3MKR_VERSION; [ "$V" = dev ] && V=$(date +%Y.%m.%d)
 for t in $TARGETS; do
   D=dist/$t; mkdir -p "$D"

@@ -148,6 +148,8 @@ function line(text, cur){
   return out;
 }
 function draw(f){
+  // the phone app: the new version comes from the browser
+  if(f.go){ location.href = f.go; return; }
   frame = f;
   colours(f.p, f.o);
   const rows = f.t.split(/\x1b\[\d+;1H\x1b\[2K/).slice(1);

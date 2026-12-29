@@ -185,6 +185,15 @@ pub struct Settings {
     /// palettes the user made
     #[serde(default)]
     pub palettes: Vec<Palette>,
+    /// the words of each song go into its file
+    #[serde(default)]
+    pub lyrics: bool,
+    /// loud songs are turned down, so all play about as loud
+    #[serde(default)]
+    pub level: bool,
+    /// a folder on a USB stick or MP3 player that gets a copy of every song
+    #[serde(default, rename = "copyTo")]
+    pub copy_to: String,
 }
 
 /// Colours the user made: a main and a second colour (#rrggbb).
@@ -219,6 +228,9 @@ impl Default for Settings {
             quiet: false,
             palette: String::new(),
             palettes: Vec::new(),
+            lyrics: false,
+            level: false,
+            copy_to: String::new(),
         }
     }
 }
@@ -250,6 +262,9 @@ pub struct Config {
     pub playlists: Vec<Playlist>,
     #[serde(default, rename = "lastRoot")]
     pub last_root: String,
+    /// new playlists go straight into that folder, without one of their own
+    #[serde(default, rename = "lastFlat", skip_serializing_if = "std::ops::Not::not")]
+    pub last_flat: bool,
     #[serde(default, rename = "serverKey", skip_serializing_if = "String::is_empty")]
     pub server_key: String,
     #[serde(default, rename = "ytdlpUpdated")]
@@ -309,6 +324,19 @@ pub struct MEntry {
     /// how the sound was made (0: before 4.0, V0 without room for loud parts)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub q: i64,
+    /// its words: 1 in the file, 2 none known
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ly: i64,
+    /// how many volume steps (1.5 dB) it was turned by for "same volume"
+    #[serde(default, skip_serializing_if = "is_zero32")]
+    pub g: i32,
+    /// its volume was looked at for "same volume"
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lv: bool,
+}
+
+fn is_zero32(n: &i32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &i64) -> bool {

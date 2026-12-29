@@ -15,7 +15,7 @@ re!(RE_FEAT_END, r"(?i)\s+(feat\.?|ft\.?|featuring)\s.*$");
 re!(RE_REMAST, r"(?i)\s*([\(\[][^\)\]]*remaster[^\)\]]*[\)\]]|\s-\s.*remaster.*$)");
 re!(RE_NON_WORD, r"[^\p{L}\p{N}]+");
 re!(RE_PARENS, r"\s*[\(\[][^\)\]]*[\)\]]");
-re!(RE_VIDEO_JUNK, r"(?i)\s*[\(\[](official[^\)\]]*|[^\)\]]*lyrics?( video)?|audio|hd|hq|4k|mv|m/v|visuali[sz]er|video|clip officiel|videoclip)[\)\]]|\s+[-–]\s+official (music )?video$");
+re!(RE_VIDEO_JUNK, r"(?i)\s*[\(\[](official[^\)\]]*|[^\)\]]*lyrics?( video)?|audio|[^\)\]]*\b(?:hd|hq|4k|8k)\b[^\)\]]*|mv|m/v|visuali[sz]er|video|clip officiel|videoclip)[\)\]]|\s+[-–]\s+official (music )?video$");
 re!(RE_ALBUM_KIND, r"(?i)\s+-\s+(single|ep)$");
 
 /// "Song (feat. X) - 2015 Remaster" -> "Song"
@@ -182,6 +182,9 @@ mod tests {
         assert_eq!(cut_dash("A – B"), Some(("A".into(), "B".into())));
         assert_eq!(strip_parens("Umbrella (Orange Version)"), "Umbrella");
         assert_eq!(clean_video_title("Song (Official Music Video)"), "Song");
+        assert_eq!(clean_video_title("Never Gonna Give You Up (Official Video) (4K Remaster)"), "Never Gonna Give You Up");
+        assert_eq!(clean_video_title("Numb [4K UPGRADE]"), "Numb");
+        assert_eq!(clean_video_title("Wonderwall (Remastered)"), "Wonderwall (Remastered)");
     }
 }
 

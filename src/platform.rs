@@ -372,6 +372,7 @@ pub fn installed_exe() -> PathBuf {
 /// Start menu. Linux: removes the app menu entry of mp3mkr 1.x (it is a file
 /// you double-click now). Safe on every start.
 pub fn install_app() {
+    let _j = crate::doze::job();
     if cfg!(target_os = "linux") {
         uninstall_linux();
     } else if cfg!(windows) {

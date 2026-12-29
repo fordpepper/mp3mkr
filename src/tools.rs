@@ -118,6 +118,7 @@ pub fn run_tool(bin: &str, args: &[String]) -> Result<Vec<u8>, String> {
 }
 
 pub fn setup() {
+    let _j = crate::doze::job();
     let res = setup_inner();
     if let Err(e) = res {
         logf!("setup failed: {e}");

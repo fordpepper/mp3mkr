@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::text::*;
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,19 +20,24 @@ pub struct Fetched {
     pub tracks: Vec<Track>,
     /// songs the list still has, but that cannot be played any more: copies on disk stay
     pub lost: Vec<String>,
-    /// taken off too, but the list has another upload of the same song: YouTube
-    /// Music hides them and plays the other one. Copies on disk stay
-    pub twins: Vec<Twin>,
 }
 
-/// An entry whose upload was taken off, while the list has the same song as another upload.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Twin {
-    pub id: String,
-    /// its place in the list: before the song with this index
-    pub at: usize,
-    /// the entry with the same song
-    pub of: String,
+/// The service's own id of a song: a song that is in a list more than once is there
+/// as "id#2", "id#3" and so on, and gets a file each time.
+pub fn base_id(id: &str) -> &str {
+    id.split('#').next().unwrap_or(id)
+}
+
+/// Songs that are in the list again get ids of their own.
+fn number_repeats(ids: &mut [&mut String]) {
+    let mut n: HashMap<String, usize> = HashMap::new();
+    for id in ids {
+        let k = n.entry(id.to_string()).or_insert(0);
+        *k += 1;
+        if *k > 1 {
+            **id = format!("{id}#{k}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------- JSON helpers (keys like Go: any case)
@@ -192,9 +197,20 @@ pub fn detect_service(u: &str) -> &'static str {
         "spotify"
     } else if host.ends_with("youtube.com") || host == "youtu.be" {
         "youtube"
+    } else if on(&host, "deezer.com") || on(&host, "deezer.page.link") || on(&host, "dzr.page.link") {
+        "deezer"
+    } else if on(&host, "soundcloud.com") || on(&host, "snd.sc") {
+        "soundcloud"
+    } else if on(&host, "tidal.com") {
+        "tidal"
     } else {
         ""
     }
+}
+
+/// The host is this domain or one of its parts.
+fn on(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
 }
 
 pub fn svc_name(s: &str) -> &str {
@@ -202,17 +218,27 @@ pub fn svc_name(s: &str) -> &str {
         "apple" => "Apple Music",
         "spotify" => "Spotify",
         "youtube" => "YouTube Music",
+        "deezer" => "Deezer",
+        "soundcloud" => "SoundCloud",
+        "tidal" => "TIDAL",
         o => o,
     }
 }
 
 pub fn fetch_playlist(service: &str, url: &str) -> Result<Fetched, String> {
-    match service {
+    let mut f = match service {
         "apple" => fetch_apple(url),
         "spotify" => fetch_spotify(url),
         "youtube" => fetch_youtube(url),
+        "deezer" => fetch_deezer(url),
+        "soundcloud" => fetch_soundcloud(url),
+        "tidal" => fetch_tidal(url),
         _ => Err("unknown service".into()),
-    }
+    }?;
+    let mut ids: Vec<&mut String> = f.tracks.iter_mut().map(|t| &mut t.id).collect();
+    number_repeats(&mut ids);
+    number_repeats(&mut f.lost.iter_mut().collect::<Vec<_>>());
+    Ok(f)
 }
 
 // --- Apple Music: public web page data + iTunes lookup API
@@ -244,7 +270,6 @@ fn fetch_apple(u: &str) -> Result<Fetched, String> {
     };
     let mut f = Fetched::default();
     let mut expected = 0usize;
-    let mut seen = HashSet::new();
     for sec in arr(sections) {
         let items = arr(get(sec, "items"));
         match s(get(sec, "itemKind")).as_str() {
@@ -266,10 +291,9 @@ fn fetch_apple(u: &str) -> Result<Fetched, String> {
                     let cd = get(it, "contentDescriptor");
                     let id = s(path(cd, &["identifiers", "storeAdamID"]));
                     let kind = s(get(cd, "kind"));
-                    if id.is_empty() || seen.contains(&id) || (!kind.is_empty() && kind != "song") {
+                    if id.is_empty() || (!kind.is_empty() && kind != "song") {
                         continue;
                     }
-                    seen.insert(id.clone());
                     let mut t = Track {
                         id,
                         title: s(get(it, "title")),
@@ -377,7 +401,7 @@ fn itunes_get(u: &str) -> Result<Vec<Value>, String> {
 
 pub fn enrich_apple(ts: &mut [Track], storefront: &str) {
     for chunk in ts.chunks_mut(150) {
-        let ids: Vec<&str> = chunk.iter().map(|t| t.id.as_str()).collect();
+        let ids: Vec<&str> = chunk.iter().map(|t| base_id(&t.id)).collect();
         let res = match itunes_get(&format!(
             "https://itunes.apple.com/lookup?entity=song&country={storefront}&id={}",
             ids.join(",")
@@ -395,7 +419,7 @@ pub fn enrich_apple(ts: &mut [Track], storefront: &str) {
             }
         }
         for t in chunk.iter_mut() {
-            if let Some(r) = by_id.get(&t.id) {
+            if let Some(r) = by_id.get(base_id(&t.id)) {
                 itunes_apply(r, t, false);
             }
         }
@@ -423,7 +447,13 @@ pub fn enrich(t: &mut Track, service: &str) {
     if service == "spotify" {
         spotify_song(t);
     }
-    let yt = service == "youtube";
+    if service == "deezer" {
+        // the very song, by its id: nothing to look for
+        deezer_apply(t, serde_json::json!({"id": base_id(&t.id).parse::<i64>().unwrap_or(0)}), false, true);
+        return;
+    }
+    // an upload's name is that of the uploader's choice: the record's is better
+    let yt = service == "youtube" || service == "soundcloud";
     if !enrich_deezer(t, yt) && t.album.is_empty() {
         enrich_search(t, yt);
     }
@@ -623,7 +653,12 @@ fn pick_deezer(t: &mut Track, cands: &[Value], from_youtube: bool) -> bool {
         }
     }
     let Some(i) = best else { return false };
-    let mut tr = cands[i].clone();
+    deezer_apply(t, cands[i].clone(), from_youtube, known);
+    true
+}
+
+/// Track number, record, year and so on of a song on Deezer.
+fn deezer_apply(t: &mut Track, mut tr: Value, from_youtube: bool, known: bool) {
     if let Ok(full) = deezer_get(&format!("/track/{}", n(get(&tr, "id")))) {
         if n(get(&full, "id")) != 0 {
             tr = full;
@@ -668,7 +703,6 @@ fn pick_deezer(t: &mut Track, cands: &[Value], from_youtube: bool) -> bool {
     if t.dur_ms == 0 {
         t.dur_ms = n(get(&tr, "duration")) * 1000;
     }
-    true
 }
 
 // --- Spotify: public embed page
@@ -694,11 +728,10 @@ fn fetch_spotify(u: &str) -> Result<Fetched, String> {
     if let Some(src) = arr(path(e, &["coverArt", "sources"])).first() {
         f.cover = s(get(src, "url"));
     }
-    let mut seen = HashSet::new();
     for t in arr(get(e, "trackList")) {
         let uri = s(get(t, "uri"));
         let Some(tid) = uri.strip_prefix("spotify:track:") else { continue };
-        if tid.is_empty() || !seen.insert(tid.to_string()) {
+        if tid.is_empty() {
             continue;
         }
         f.tracks.push(Track {
@@ -726,7 +759,7 @@ fn spotify_song(t: &mut Track) {
     if t.exact {
         return;
     }
-    let Ok(page) = net::get(&format!("https://open.spotify.com/embed/track/{}", t.id), &[]) else { return };
+    let Ok(page) = net::get(&format!("https://open.spotify.com/embed/track/{}", base_id(&t.id)), &[]) else { return };
     let Some(d) = extract_script(&page, "__NEXT_DATA__").ok().and_then(|js| serde_json::from_str::<Value>(&js).ok()) else { return };
     spotify_apply(path(&d, &["props", "pageProps", "state", "data", "entity"]), t);
 }
@@ -839,6 +872,186 @@ fn ytm_song(v: &Value) -> Option<(String, YtmSong)> {
     (!id.is_empty() && !x.title.is_empty()).then_some((id, x))
 }
 
+// --- Deezer: its public API (no key), playlists and records
+
+/// A short link (link.deezer.com/s/…) leads to the real one.
+fn final_url(u: &str) -> String {
+    match net::AGENT.get(u).call() {
+        Ok(r) => r.get_url().to_string(),
+        Err(_) => u.to_string(),
+    }
+}
+
+static RE_DEEZER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|album)/(\d+)").unwrap());
+
+fn fetch_deezer(u: &str) -> Result<Fetched, String> {
+    let u = if RE_DEEZER.is_match(u) { u.to_string() } else { final_url(u) };
+    let m = RE_DEEZER.captures(&u).ok_or("not a Deezer playlist or album link")?;
+    let (kind, id) = (m[1].to_string(), m[2].to_string());
+    let head = deezer_get(&format!("/{kind}/{id}"))?;
+    let mut f = Fetched { name: s(get(&head, "title")), ..Default::default() };
+    f.cover = s(get(&head, if kind == "album" { "cover_xl" } else { "picture_xl" }));
+    let mut next = format!("/{kind}/{id}/tracks?limit=100&index=0");
+    while !next.is_empty() && f.tracks.len() < 10_000 {
+        let page = deezer_get(&next)?;
+        for x in arr(get(&page, "data")) {
+            let tid = n(get(x, "id"));
+            if tid == 0 {
+                continue;
+            }
+            let album = get(x, "album");
+            let mut t = Track {
+                id: tid.to_string(),
+                title: s(get(x, "title")),
+                artist: s(path(x, &["artist", "name"])),
+                album: if kind == "album" { f.name.clone() } else { s(get(album, "title")) },
+                dur_ms: n(get(x, "duration")) * 1000,
+                explicit: b(get(x, "explicit_lyrics")),
+                cover: if kind == "album" { f.cover.clone() } else { s(get(album, "cover_xl")) },
+                exact: true,
+                index: f.tracks.len(),
+                ..Default::default()
+            };
+            if t.cover.is_empty() {
+                t.cover = f.cover.clone();
+            }
+            f.tracks.push(t);
+        }
+        // the next page, as a path of the API
+        next = s(get(&page, "next")).split_once("api.deezer.com").map(|x| x.1.to_string()).unwrap_or_default();
+    }
+    if f.tracks.is_empty() {
+        return Err("no songs found (is the playlist public?)".into());
+    }
+    Ok(f)
+}
+
+// --- SoundCloud: what yt-dlp reads; the songs come from SoundCloud itself
+
+/// What yt-dlp downloads for a song: a YouTube video, or ("sc:123") a SoundCloud track.
+pub fn media_url(ytid: &str) -> String {
+    match ytid.strip_prefix("sc:") {
+        Some(id) => format!("https://api.soundcloud.com/tracks/{id}"),
+        None => format!("https://music.youtube.com/watch?v={ytid}"),
+    }
+}
+
+/// The id yt-dlp gives the download.
+pub fn media_id(ytid: &str) -> &str {
+    ytid.strip_prefix("sc:").unwrap_or(ytid)
+}
+
+fn fetch_soundcloud(u: &str) -> Result<Fetched, String> {
+    crate::tools::wait()?;
+    let mut args: Vec<String> = crate::tools::ytdlp_pre();
+    // songs only sold on SoundCloud cannot be downloaded; their names still count
+    args.extend(["-J", "--skip-download", "--ignore-no-formats-error", "--no-warnings", "--", u].map(String::from));
+    let out = crate::tools::run_tool(&crate::tools::ytdlp(), &args).map_err(|e| format!("yt-dlp: {e}"))?;
+    let d: Value = serde_json::from_slice(&out).map_err(|e| format!("yt-dlp output: {e}"))?;
+    let mut f = Fetched { name: s(get(&d, "title")), cover: s(get(&d, "thumbnail")), ..Default::default() };
+    // one song's link is a list of one
+    let one = [d.clone()];
+    let entries = if get(&d, "entries").is_array() { arr(get(&d, "entries")) } else { &one[..] };
+    for e in entries {
+        let id = s(get(e, "id"));
+        if id.is_empty() {
+            continue;
+        }
+        let uploader = s(get(e, "uploader"));
+        let title0 = s(get(e, "title"));
+        let mut artist = s(get(e, "artist"));
+        let mut title = title0.clone();
+        if artist.is_empty() {
+            // "Artist - Song" by someone who uploads others' songs
+            match title0.split_once(" - ") {
+                Some((a, t)) if !a.trim().is_empty() && !t.trim().is_empty() => {
+                    artist = a.trim().to_string();
+                    title = t.trim().to_string();
+                }
+                _ => artist = uploader.clone(),
+            }
+        } else if let Some(t) = title0.strip_prefix(&format!("{artist} - ")) {
+            title = t.to_string();
+        }
+        let cover = s(get(e, "thumbnail"));
+        if f.cover.is_empty() {
+            f.cover = cover.clone();
+        }
+        // a song SoundCloud does not let anyone download is looked for on YouTube
+        let free = !arr(get(e, "formats")).is_empty();
+        f.tracks.push(Track {
+            id: id.clone(),
+            ytid: if free { format!("sc:{id}") } else { String::new() },
+            title: clean_video_title(&title),
+            artist,
+            album: s(get(e, "album")),
+            genre: s(get(e, "genre")),
+            year: get(e, "release_year").as_i64().map(|y| y.to_string()).unwrap_or_default(),
+            dur_ms: (fl(get(e, "duration")) * 1000.0) as i64,
+            cover,
+            exact: true,
+            index: f.tracks.len(),
+            ..Default::default()
+        });
+    }
+    if f.name.is_empty() {
+        f.name = f.tracks.first().map(|t| t.title.clone()).unwrap_or_default();
+    }
+    if f.tracks.is_empty() {
+        return Err("no songs found (is the playlist public?)".into());
+    }
+    Ok(f)
+}
+
+// --- TIDAL: the player TIDAL lets every page show (the first 50 songs)
+
+static RE_TIDAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"tidal\.com/(?:browse/)?(playlist|album)s?/([0-9a-fA-F-]{8,})").unwrap());
+static RE_TIDAL_ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<list-item[^>]*product-id="(\d+)"[^>]*product-type="track"[^>]*>(.*?)</list-item>"#).unwrap());
+static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
+
+fn fetch_tidal(u: &str) -> Result<Fetched, String> {
+    let m = RE_TIDAL.captures(u).ok_or("not a TIDAL playlist or album link")?;
+    let (kind, id) = (m[1].to_string(), m[2].to_string());
+    // the name and picture from the page, the songs from the player
+    let page = String::from_utf8_lossy(&net::get(&format!("https://tidal.com/{kind}/{id}"), &[])?).into_owned();
+    let meta = |p: &str| Regex::new(&format!(r#"<meta property="og:{p}" content="([^"]*)""#)).unwrap().captures(&page).map(|c| net::html_unescape(&c[1])).unwrap_or_default();
+    let mut f = Fetched { name: meta("title"), cover: meta("image"), ..Default::default() };
+    let player = String::from_utf8_lossy(&net::get(&format!("https://embed.tidal.com/{kind}s/{id}"), &[])?).into_owned();
+    let details: Value = Regex::new(r"(?m)window\.tidalMediaSessionMetadata=(\{.*\});\s*$")
+        .unwrap()
+        .captures(&player)
+        .and_then(|c| serde_json::from_str(&c[1]).ok())
+        .unwrap_or(Value::Null);
+    let slot = |item: &str, name: &str| {
+        Regex::new(&format!(r#"(?s)<(?:span|time) slot="{name}">(.*?)</(?:span|time)>"#)).unwrap().captures(item).map(|c| net::html_unescape(RE_TAG.replace_all(&c[1], "\u{1}").split('\u{1}').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ").as_str())).unwrap_or_default()
+    };
+    for c in RE_TIDAL_ITEM.captures_iter(&player) {
+        let (tid, item) = (c[1].to_string(), &c[2]);
+        let d = get(&details, &tid);
+        let secs = slot(item, "duration").split(':').fold(0i64, |a, x| a * 60 + x.trim().parse::<i64>().unwrap_or(0));
+        let cover = arr(get(d, "artwork")).last().map(|a| s(get(a, "src"))).unwrap_or_default();
+        f.tracks.push(Track {
+            id: tid,
+            title: slot(item, "title"),
+            artist: slot(item, "artist"),
+            album: s(get(d, "album")),
+            dur_ms: secs * 1000,
+            explicit: item.contains(r#"slot="explicit-badge""#),
+            cover: if cover.is_empty() { f.cover.clone() } else { cover },
+            exact: true,
+            index: f.tracks.len(),
+            ..Default::default()
+        });
+    }
+    if f.tracks.is_empty() {
+        return Err("no songs found (is the playlist public?)".into());
+    }
+    if f.tracks.len() >= 50 && kind == "playlist" {
+        f.warning = "TIDAL only shares the first 50 songs of a playlist publicly; songs after that are not synced.".into();
+    }
+    Ok(f)
+}
+
 // --- YouTube / YouTube Music: yt-dlp flat playlist
 
 fn fetch_youtube(u: &str) -> Result<Fetched, String> {
@@ -851,28 +1064,21 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
     if let Some(t) = arr(get(&d, "thumbnails")).last() {
         f.cover = yt_cover(&s(get(t, "url")));
     }
-    let mut seen = HashSet::new();
     for e in arr(get(&d, "entries")) {
         let id = s(get(e, "id"));
         let title0 = s(get(e, "title"));
-        if id.is_empty() || seen.contains(&id) {
+        if id.is_empty() {
             continue;
         }
         if title0.is_empty() || title0 == "[Deleted video]" || title0 == "[Private video]" {
             // taken off YouTube: with a known name, another upload of the song is looked for
+            // (also when the list has the song as another upload too: each entry is a file)
             match crate::lost::get(&id).filter(|x| !x.title.is_empty()) {
-                Some(x) => {
-                    seen.insert(id.clone());
-                    f.tracks.push(Track { id, title: x.title, artist: x.artist, dur_ms: x.dur * 1000, index: f.tracks.len(), ..Default::default() });
-                }
-                None => {
-                    seen.insert(id.clone());
-                    f.lost.push(id);
-                }
+                Some(x) => f.tracks.push(Track { id, title: x.title, artist: x.artist, dur_ms: x.dur * 1000, index: f.tracks.len(), ..Default::default() }),
+                None => f.lost.push(id),
             }
             continue;
         }
-        seen.insert(id.clone());
         let mut artist = s(get(e, "channel"));
         if artist.is_empty() {
             artist = s(get(e, "uploader"));
@@ -908,41 +1114,17 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
             n => format!("{n} songs of this playlist were taken off YouTube and their names are not known, so they cannot be downloaded."),
         };
     }
-    let ids: Vec<String> = f.tracks.iter().filter(|t| !t.ytid.is_empty()).map(|t| t.id.clone()).collect();
+    let ids: Vec<String> = f.tracks.iter().filter(|t| !t.ytid.is_empty()).map(|t| t.ytid.clone()).collect();
     let songs = ytm_songs(&ids);
     for t in f.tracks.iter_mut() {
-        if let Some(x) = songs.get(&t.id) {
+        if let Some(x) = songs.get(&t.ytid) {
             apply_ytm(x, t);
         }
     }
-    hide_twins(&mut f);
     if f.cover.ends_with("/hq720.jpg") && !net::exists(&f.cover) {
         f.cover = format!("{}mqdefault.jpg", f.cover.trim_end_matches("hq720.jpg"));
     }
     Ok(f)
-}
-
-/// A song taken off YouTube that the list also has as another upload: YouTube
-/// Music hides it and plays the other one, which is downloaded anyway.
-fn hide_twins(f: &mut Fetched) {
-    let same = |a: &Track, b: &Track| {
-        let (x, y) = (first_artist(&a.artist).to_lowercase(), first_artist(&b.artist).to_lowercase());
-        similarity(&a.title, &b.title) >= 0.9 && (x.contains(&y) || y.contains(&x))
-    };
-    let mut twins: Vec<Twin> = Vec::new();
-    for t in f.tracks.iter().filter(|t| t.ytid.is_empty()) {
-        if let Some(o) = f.tracks.iter().find(|o| !o.ytid.is_empty() && same(t, o)) {
-            twins.push(Twin { id: t.id.clone(), at: t.index - twins.len(), of: o.id.clone() });
-        }
-    }
-    if twins.is_empty() {
-        return;
-    }
-    f.tracks.retain(|t| !twins.iter().any(|x| x.id == t.id));
-    for (i, t) in f.tracks.iter_mut().enumerate() {
-        t.index = i;
-    }
-    f.twins = twins;
 }
 
 /// A song's names, record and cover as YouTube Music shows them. A video keeps its
@@ -1541,21 +1723,32 @@ mod cover_tests {
         assert!(t.exact && t.cover == "thumb" && t.artist == "Me" && v.album.is_empty());
     }
 
-    /// A song taken off YouTube is hidden when the list has it as another upload too;
-    /// otherwise it stays, to be looked for (no video id).
+    /// Reads public lists of the services that have no yt-dlp behind them.
     #[test]
-    fn taken_off_twins() {
-        let t = |id: &str, title: &str, artist: &str, yt: bool| Track { id: id.into(), ytid: if yt { id.into() } else { String::new() }, title: title.into(), artist: artist.into(), ..Default::default() };
-        let mut f = Fetched {
-            tracks: vec![t("a", "First", "X", true), t("gone", "Old Hit", "Band", false), t("alone", "Old Song", "Y", false), t("b", "Old Hit", "Band & Friend", true)],
-            ..Default::default()
-        };
-        for (i, t) in f.tracks.iter_mut().enumerate() {
-            t.index = i;
+    #[ignore]
+    fn live_new_services() {
+        for (svc, u) in [
+            ("deezer", "https://www.deezer.com/en/playlist/3155776842"),
+            ("deezer", "https://www.deezer.com/album/302127"),
+            ("tidal", "https://tidal.com/browse/playlist/b0d95b5e-7c4f-4dae-b042-b8c6228c2ba4"),
+        ] {
+            assert_eq!(detect_service(u), svc);
+            let f = fetch_playlist(svc, u).unwrap();
+            let t = &f.tracks[0];
+            println!("{svc}: {} ({} songs, cover {}) first: {} - {} [{}] {} s, {}", f.name, f.tracks.len(), !f.cover.is_empty(), t.artist, t.title, t.album, t.dur_ms / 1000, t.cover);
+            assert!(!f.name.is_empty() && f.tracks.len() > 5 && f.tracks.iter().all(|t| !t.title.is_empty() && !t.artist.is_empty() && t.dur_ms > 0));
+            let mut t = f.tracks[1].clone();
+            enrich(&mut t, svc);
+            println!("  enriched: {:?}", (&t.title, &t.artist, &t.album, &t.album_artist, t.track_no, t.track_count, &t.year, &t.genre, t.explicit));
         }
-        hide_twins(&mut f);
-        assert_eq!(f.tracks.iter().map(|t| (t.id.as_str(), t.index)).collect::<Vec<_>>(), [("a", 0), ("alone", 1), ("b", 2)]);
-        assert_eq!(f.twins, [Twin { id: "gone".into(), at: 1, of: "b".into() }]);
+    }
+
+    #[test]
+    fn songs_in_a_list_twice() {
+        let mut ids: Vec<String> = ["a", "b", "a", "c", "a", "b"].map(String::from).to_vec();
+        number_repeats(&mut ids.iter_mut().collect::<Vec<_>>());
+        assert_eq!(ids, ["a", "b", "a#2", "c", "a#3", "b#2"]);
+        assert_eq!((base_id("a#3"), base_id("a")), ("a", "a"));
     }
 
     #[test]

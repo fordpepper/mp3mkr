@@ -94,6 +94,7 @@ pub fn api_move(b: &Body) -> Result<(), String> {
     let (o, n) = (old_dir.unwrap(), new_dir.unwrap());
     let was_flat = p.dir == ".";
     std::thread::spawn(move || {
+        let _j = crate::doze::job();
         let r = move_songs(&id, &p.name, &o, &n, was_flat);
         {
             let mut c = cfg();

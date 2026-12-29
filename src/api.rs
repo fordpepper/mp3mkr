@@ -22,6 +22,8 @@ pub fn snapshot() -> Value {
         "tools": {"ready": t.ready, "status": t.status, "error": t.error},
         "playlists": c.playlists,
         "lastRoot": c.last_root,
+        "lastFlat": c.last_flat,
+        "update": crate::update::available(),
         "defaultRoot": platform::default_root(),
         "os": os_name(),
         "settings": settings,
@@ -34,6 +36,7 @@ pub fn snapshot() -> Value {
         "autoWorkers": crate::state::auto_workers(),
         "lost": crate::lost::count(),
         "covers": crate::covers::CHANGED.load(Ordering::SeqCst),
+        "copy": crate::copy::status(),
     })
 }
 
@@ -52,7 +55,9 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
                 .filter(|p| (id.is_empty() || p.id == id) && (force || p.checked.since() > Duration::from_secs(60) || !sync::LISTS.lock().unwrap().contains_key(&p.id)))
                 .map(|p| p.id.clone())
                 .collect();
+            let j = crate::doze::job();
             std::thread::spawn(move || {
+                let _j = j;
                 for id in list {
                     sync::check_playlist(&id);
                     if force {
@@ -77,7 +82,9 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
                     .collect()
             };
             push_state();
+            let j = crate::doze::job();
             std::thread::spawn(move || {
+                let _j = j;
                 for id in list {
                     sync::sync_playlist(&id);
                 }
@@ -96,7 +103,11 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             }
             sync::RENEW.lock().unwrap().insert(id.clone());
             push_state();
-            std::thread::spawn(move || sync::sync_playlist(&id));
+            let j = crate::doze::job();
+            std::thread::spawn(move || {
+                let _j = j;
+                sync::sync_playlist(&id)
+            });
             Ok(None)
         }
         "/api/pickdir" => {
@@ -124,6 +135,22 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             Ok(None)
         }
         "/api/move" => crate::moves::api_move(b).map(|_| None),
+        "/api/where" => {
+            // where new playlists go, kept for the next start
+            let mut c = cfg();
+            if let Some(f) = b.get("flat").and_then(|v| v.as_bool()) {
+                c.last_flat = f;
+            }
+            let root = bstr(b, "root");
+            if Path::new(&root).is_absolute() {
+                c.last_root = root; // made when a playlist goes there
+            }
+            save_config(&c);
+            drop(c);
+            push_state();
+            Ok(None)
+        }
+        "/api/update" => crate::update::start().map(Some),
         "/api/term" => crate::tui::web_input(b).map(|_| None),
         "/api/quit" => {
             sched::NO_WAKE.store(true, Ordering::SeqCst); // quit means quit: no checks until opened again
@@ -145,7 +172,7 @@ fn add(b: &Body) -> Result<Option<Value>, String> {
     let raw = bstr(b, "url").trim().to_string();
     let svc = detect_service(&raw);
     if svc.is_empty() {
-        return Err("not an Apple Music, Spotify or YouTube (Music) playlist link".into());
+        return Err("not a playlist link of Apple Music, Spotify, YouTube (Music), Deezer, SoundCloud or TIDAL".into());
     }
     let root = crate::moves::clean_root(&bstr(b, "root"))?;
     let flat = bbool(b, "flat"); // songs straight into root, no folder of their own
@@ -170,13 +197,18 @@ fn add(b: &Body) -> Result<Option<Value>, String> {
             ..Default::default()
         });
         c.last_root = root.clone();
+        c.last_flat = flat;
         save_config(&c);
         id
     };
     logf!("Added {} playlist {} → {}", svc_name(svc), raw, root);
     push_state();
     let i2 = id.clone();
-    std::thread::spawn(move || sync::check_playlist(&i2));
+    let j = crate::doze::job();
+    std::thread::spawn(move || {
+        let _j = j;
+        sync::check_playlist(&i2)
+    });
     Ok(Some(json!({"id": id})))
 }
 
@@ -202,6 +234,7 @@ fn remove(b: &Body) -> Result<(), String> {
         }
         c.playlists.retain(|q| q.id != id);
         save_config(&c);
+        crate::copy::changed();
         p
     };
     if let (true, Some(dir)) = (del, p.folder()) {
@@ -265,6 +298,10 @@ fn settings(b: &Body) -> Result<(), String> {
     if s.palette.len() > 40 {
         return Err("unknown palette".into());
     }
+    s.copy_to = s.copy_to.trim().to_string();
+    if !s.copy_to.is_empty() && !Path::new(&s.copy_to).is_absolute() {
+        return Err("type the whole path of the folder to copy to".into());
+    }
     if s.start_at_login != old.start_at_login {
         if let Err(e) = platform::set_autostart(s.start_at_login) {
             logf!("could not change start at login: {e}");
@@ -285,6 +322,9 @@ fn settings(b: &Body) -> Result<(), String> {
     }
     if s.naming != old.naming {
         std::thread::spawn(sync::rename_all);
+    }
+    if (s.lyrics && !old.lyrics) || s.level != old.level {
+        std::thread::spawn(crate::extras::repair_all);
     }
     log_settings_change(&old, &s);
     push_state();
@@ -331,8 +371,7 @@ fn tell_downloads(id: &str) {
 }
 
 /// Every song of a playlist in its order: "file" when it is downloaded, "why" when it
-/// failed, "lost" when the service took it away (those come last), "twin" for an
-/// upload taken away whose song the list has as another upload (with its file).
+/// failed, "lost" when the service took it away (those come last).
 fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
     let man = dir.map(sync::load_manifest).unwrap_or_default();
     let here = |e: &MEntry| dir.map(|d| sync::on_disk(&d.join(&e.file))).unwrap_or(false);
@@ -348,33 +387,13 @@ fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
     let mut seen = std::collections::HashSet::new();
     let list = sync::LISTS.lock().unwrap().get(&p.id).cloned();
     if let Some(l) = &list {
-        let rows: Vec<Value> = l
-            .songs
-            .iter()
-            .map(|(id, title, artist, dur)| {
-                seen.insert(id.clone());
-                match man.tracks.get(id).filter(|e| here(e)) {
-                    Some(e) => saved(e),
-                    None => missing(title, artist, *dur),
-                }
-            })
-            .collect();
-        // a removed upload stands where it is in the list, as the song it is the same as
-        let number = |k: usize| k + 1 + l.twins.iter().filter(|t| t.at <= k).count();
-        let twin = |t: &sources::Twin| {
-            let k = l.songs.iter().position(|s| s.0 == t.of)?;
-            let reason = crate::lost::get(&t.id).map(|x| x.why).filter(|w| !w.is_empty()).unwrap_or_else(|| format!("taken off {}", svc_name(&p.service)));
-            let mut x = rows[k].clone();
-            x["why"] = json!(format!("same song as number {}, this upload is gone: {reason}", number(k)));
-            x["twin"] = json!(true);
-            Some(x)
-        };
-        for (i, row) in rows.iter().enumerate() {
-            out.extend(l.twins.iter().filter(|t| t.at == i).filter_map(twin));
-            out.push(row.clone());
+        for (id, title, artist, dur) in &l.songs {
+            seen.insert(id.clone());
+            out.push(match man.tracks.get(id).filter(|e| here(e)) {
+                Some(e) => saved(e),
+                None => missing(title, artist, *dur),
+            });
         }
-        out.extend(l.twins.iter().filter(|t| t.at >= rows.len()).filter_map(twin));
-        seen.extend(l.twins.iter().map(|t| t.id.clone()));
     }
     // not read since the start: what was saved, then what was missing the last time.
     // Also songs the service took away: their files stay
@@ -389,6 +408,7 @@ fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
     }
     if let Some(l) = &list {
         for id in l.lost.iter().filter(|i| !seen.contains(*i)) {
+            let id = sources::base_id(id);
             let x = crate::lost::get(id).unwrap_or_default();
             let title = if x.title.is_empty() { format!("youtu.be/{id}") } else { x.title };
             let why = if x.why.is_empty() { format!("taken off {}", svc_name(&p.service)) } else { x.why };

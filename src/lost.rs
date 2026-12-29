@@ -52,6 +52,7 @@ pub fn look_up(ids: Vec<String>) {
         return;
     }
     std::thread::spawn(move || {
+        let _j = crate::doze::job();
         let _one = BUSY.lock().unwrap();
         let mut named = Vec::new();
         for id in ids {
@@ -77,7 +78,7 @@ pub fn look_up(ids: Vec<String>) {
             push_state();
         }
         // their playlists are read again, so another upload of them is looked for
-        let lists: Vec<String> = crate::sync::LISTS.lock().unwrap().iter().filter(|(_, l)| l.lost.iter().any(|i| named.contains(i))).map(|(p, _)| p.clone()).collect();
+        let lists: Vec<String> = crate::sync::LISTS.lock().unwrap().iter().filter(|(_, l)| l.lost.iter().any(|i| named.iter().any(|n| n == crate::sources::base_id(i)))).map(|(p, _)| p.clone()).collect();
         for p in lists {
             crate::sync::check_playlist(&p);
         }

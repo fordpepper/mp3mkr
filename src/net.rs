@@ -61,7 +61,16 @@ pub fn get(u: &str, hdr: &[(&str, &str)]) -> Result<Vec<u8>, String> {
 
 /// Like get, but the answer's status code is kept (no retries).
 pub fn get_status(u: &str) -> Result<(u16, Vec<u8>), String> {
-    match AGENT.get(u).call() {
+    get_status_with(u, &[])
+}
+
+/// The same with headers.
+pub fn get_status_with(u: &str, hdr: &[(&str, &str)]) -> Result<(u16, Vec<u8>), String> {
+    let mut req = AGENT.get(u);
+    for (k, v) in hdr {
+        req = req.set(k, v);
+    }
+    match req.call() {
         Ok(r) => {
             let s = r.status();
             Ok((s, read_body(r, 64 << 20).unwrap_or_default()))

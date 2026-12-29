@@ -53,7 +53,7 @@ pub fn search(t: &Track) -> Option<Vec<u8>> {
             return Some(b);
         }
     }
-    if t.ytid.is_empty() {
+    if t.ytid.is_empty() || t.ytid.starts_with("sc:") {
         return None;
     }
     fetch(&format!("https://i.ytimg.com/vi/{}/hq720.jpg", t.ytid))
@@ -225,14 +225,33 @@ pub fn embed(path: &Path, jpg: &[u8]) -> Result<(), String> {
 /// The same with some text tags, which replace the ones there (an empty one only goes).
 fn set_tags(path: &Path, texts: &[(&str, String)], jpg: &[u8]) -> Result<(), String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    let new = with_tags(&data, texts, jpg)?;
+    replace_file(path, &with_tags(&data, texts, Some(jpg), &[])?)
+}
+
+/// Puts a song's words into its MP3 (an USLT frame), in place of the ones there.
+pub fn put_lyrics(path: &Path, text: &str) -> Result<(), String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let ver = if data.starts_with(b"ID3\x04") { 4 } else { 3 };
+    let body: Vec<u8> = if ver == 4 {
+        [&[3u8][..], b"eng\0", text.as_bytes()].concat()
+    } else {
+        // UTF-16 with a byte order mark: an empty description, then the words
+        let mut b = vec![1u8, b'e', b'n', b'g', 0xff, 0xfe, 0, 0, 0xff, 0xfe];
+        b.extend(text.encode_utf16().flat_map(|u| u.to_le_bytes()));
+        b
+    };
+    replace_file(path, &with_tags(&data, &[], None, &[("USLT", body)])?)
+}
+
+/// Writes a file anew: next to it first, then in its place. Its date stays.
+pub fn replace_file(path: &Path, new: &[u8]) -> Result<(), String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut rnd = [0u8; 6];
     let _ = getrandom::getrandom(&mut rnd);
     let name: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
     let tmp = path.with_file_name(format!(".partial-{name}.mp3"));
     let write = || -> std::io::Result<()> {
-        std::fs::write(&tmp, &new)?;
+        std::fs::write(&tmp, new)?;
         // best effort: some file systems (phones) allow neither
         let _ = std::fs::set_permissions(&tmp, meta.permissions());
         if let (Ok(t), Ok(f)) = (meta.modified(), std::fs::File::options().write(true).open(&tmp)) {
@@ -246,7 +265,9 @@ fn set_tags(path: &Path, texts: &[(&str, String)], jpg: &[u8]) -> Result<(), Str
     })
 }
 
-fn with_tags(data: &[u8], texts: &[(&str, String)], jpg: &[u8]) -> Result<Vec<u8>, String> {
+/// The MP3 with these tags in place of the ones there: text frames, the picture (or the
+/// one there stays) and other frames as they are made.
+fn with_tags(data: &[u8], texts: &[(&str, String)], jpg: Option<&[u8]>, raw: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
     let syncsafe = |n: usize| [(n >> 21 & 0x7f) as u8, (n >> 14 & 0x7f) as u8, (n >> 7 & 0x7f) as u8, (n & 0x7f) as u8];
     let un = |b: &[u8]| b.iter().fold(0usize, |a, &x| (a << 7) | (x & 0x7f) as usize);
     let (mut ver, mut frames, mut sound) = (3u8, Vec::new(), data);
@@ -267,7 +288,7 @@ fn with_tags(data: &[u8], texts: &[(&str, String)], jpg: &[u8]) -> Result<Vec<u8
                 return Err("the tag is damaged".into());
             }
             let id = &tag[i..i + 4];
-            if id != b"APIC" && !texts.iter().any(|(k, _)| k.as_bytes() == id) {
+            if !(id == b"APIC" && jpg.is_some()) && !texts.iter().any(|(k, _)| k.as_bytes() == id) && !raw.iter().any(|(k, _)| k.as_bytes() == id) {
                 frames.extend_from_slice(&tag[i..i + 10 + n]);
             }
             i += 10 + n;
@@ -287,9 +308,21 @@ fn with_tags(data: &[u8], texts: &[(&str, String)], jpg: &[u8]) -> Result<Vec<u8
         frames.extend_from_slice(&[0, 0]);
         frames.extend_from_slice(&body);
     }
-    let mut pic = b"\0image/jpeg\0\x03\0".to_vec();
-    pic.extend_from_slice(jpg);
-    let size = frames.len() + 10 + pic.len();
+    for (id, body) in raw {
+        frames.extend_from_slice(id.as_bytes());
+        frames.extend_from_slice(&size_of(body.len()));
+        frames.extend_from_slice(&[0, 0]);
+        frames.extend_from_slice(body);
+    }
+    if let Some(jpg) = jpg {
+        let mut pic = b"\0image/jpeg\0\x03\0".to_vec();
+        pic.extend_from_slice(jpg);
+        frames.extend_from_slice(b"APIC");
+        frames.extend_from_slice(&size_of(pic.len()));
+        frames.extend_from_slice(&[0, 0]);
+        frames.extend_from_slice(&pic);
+    }
+    let size = frames.len();
     if size >= 1 << 28 {
         return Err("the picture is too big".into());
     }
@@ -297,10 +330,6 @@ fn with_tags(data: &[u8], texts: &[(&str, String)], jpg: &[u8]) -> Result<Vec<u8
     out.extend_from_slice(&[b'I', b'D', b'3', ver, 0, 0]);
     out.extend_from_slice(&syncsafe(size));
     out.extend_from_slice(&frames);
-    out.extend_from_slice(b"APIC");
-    out.extend_from_slice(&size_of(pic.len()));
-    out.extend_from_slice(&[0, 0]);
-    out.extend_from_slice(&pic);
     out.extend_from_slice(sound);
     // the short old-style tag at the end names the album too
     let at = out.len().saturating_sub(128);
@@ -385,12 +414,12 @@ mod tests {
             std::fs::remove_dir_all(&dir).unwrap();
         }
         // no tag at all
-        let b = with_tags(&sound, &[], &jpg(2)).unwrap();
+        let b = with_tags(&sound, &[], Some(&jpg(2)), &[]).unwrap();
         assert!(b.starts_with(b"ID3\x03") && b.ends_with(&sound));
         // tags that are left alone: 2.2, flags, cut off
-        assert!(with_tags(b"ID3\x02\0\0\0\0\0\0", &[], &jpg(1)).is_err());
-        assert!(with_tags(b"ID3\x03\0\x80\0\0\0\0", &[], &jpg(1)).is_err());
-        assert!(with_tags(b"ID3\x03\0\0\0\0\x10\0", &[], &jpg(1)).is_err());
+        assert!(with_tags(b"ID3\x02\0\0\0\0\0\0", &[], Some(&jpg(1)), &[]).is_err());
+        assert!(with_tags(b"ID3\x03\0\x80\0\0\0\0", &[], Some(&jpg(1)), &[]).is_err());
+        assert!(with_tags(b"ID3\x03\0\0\0\0\x10\0", &[], Some(&jpg(1)), &[]).is_err());
     }
 
     #[test]
@@ -404,8 +433,8 @@ mod tests {
             mp3.extend(b"TIT2\0\0\0\x04\0\0\0abcTALB\0\0\0\x04\0\0\0Pop");
             mp3.extend(&sound);
             let t = Track { album: "Когда".into(), artist: "Söng".into(), year: "2011".into(), track_no: 5, track_count: 12, ..Default::default() };
-            let one = with_tags(&mp3, &album_tags(&t), &jpg(1)).unwrap();
-            let two = with_tags(&one, &album_tags(&t), &jpg(2)).unwrap();
+            let one = with_tags(&mp3, &album_tags(&t), Some(&jpg(1)), &[]).unwrap();
+            let two = with_tags(&one, &album_tags(&t), Some(&jpg(2)), &[]).unwrap();
             assert_eq!(one.len(), two.len(), "nothing piles up");
             let p = std::env::temp_dir().join(format!("mp3mkr-test-album{ver}-{}.mp3", std::process::id()));
             std::fs::write(&p, &two).unwrap();

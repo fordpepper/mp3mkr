@@ -1,4 +1,4 @@
-//! mp3mkr: keeps Apple Music, Spotify and YouTube Music playlists as tagged
+//! mp3mkr: keeps playlists of Apple Music, Spotify, YouTube Music, Deezer, SoundCloud and TIDAL as tagged
 //! MP3 files in a folder. One program with its page built in.
 // the terminal build is a console program on Windows, the others open no console window
 #![cfg_attr(all(windows, not(feature = "terminal")), windows_subsystem = "windows")]
@@ -6,7 +6,10 @@
 #[macro_use]
 pub mod state;
 pub mod api;
+pub mod copy;
 pub mod covers;
+pub mod doze;
+pub mod extras;
 pub mod http;
 pub mod icon;
 mod lost;
@@ -21,6 +24,7 @@ pub mod sync;
 pub mod text;
 pub mod tools;
 pub mod tui;
+pub mod update;
 #[cfg(test)]
 mod tests;
 
@@ -177,19 +181,29 @@ pub fn setup_dirs(name: &str) -> PathBuf {
 }
 
 pub fn open_log(cdir: &std::path::Path) {
-    if let Ok(f) = std::fs::File::create(cdir.join("mp3mkr.log")) {
+    // after waiting with little memory, the log goes on
+    let f = if doze::resumed().is_some() {
+        std::fs::OpenOptions::new().append(true).create(true).open(cdir.join("mp3mkr.log"))
+    } else {
+        std::fs::File::create(cdir.join("mp3mkr.log"))
+    };
+    if let Ok(f) = f {
         let _ = LOG_FILE.set(std::sync::Mutex::new(f));
     }
 }
 
 fn main() {
+    doze::waiter();
+    doze::init();
     let raw: Vec<String> = std::env::args().skip(1).filter(|s| !s.starts_with("-psn_")).collect();
     let term = raw.first().map(|a| a.trim_start_matches('-') == "terminal").unwrap_or(false);
     // "-background" (start at login, set up by an older build) runs without a view
     let bg = raw.iter().any(|a| a.trim_start_matches('-') == "background");
     if (cfg!(feature = "terminal") && !bg) || term {
         let rest = if term { raw[1..].to_vec() } else { raw };
-        std::process::exit(tui::main(rest));
+        let code = tui::main(rest);
+        update::restart_if_asked();
+        std::process::exit(code);
     }
     let args = parse_args();
     SERVER_MODE.store(args.serve, Ordering::SeqCst);
@@ -215,7 +229,8 @@ fn main() {
     // the server keeps its own playlists and settings, so it can run next to the app
     let cdir = setup_dirs(if args.serve { "mp3mkr-server" } else { APP_NAME });
 
-    let listener = match http::listen(port, args.serve) {
+    let resumed = doze::resumed();
+    let listener = match doze::listener().or_else(|| http::listen(port, args.serve)) {
         Some(l) => l,
         None => return, // another copy is running and was opened
     };
@@ -226,28 +241,35 @@ fn main() {
         cfg().server_key.clear();
     }
     platform::init();
-    logf!(
-        "mp3mkr {} ({}) started on {}/{}, {}, settings in {}",
-        VERSION,
-        http::build_tag(),
-        os_name(),
-        platform::arch_name(),
-        local_now().strftime("%-d %b %Y"),
-        cdir.display()
-    );
+    match resumed {
+        Some(r) => logf!("Going on ({})", r.why),
+        None => logf!(
+            "mp3mkr {} ({}) started on {}/{}, {}, settings in {}",
+            VERSION,
+            http::build_tag(),
+            os_name(),
+            platform::arch_name(),
+            local_now().strftime("%-d %b %Y"),
+            cdir.display()
+        ),
+    }
     start_pusher();
     std::thread::spawn(tools::setup);
     std::thread::spawn(sched::scheduler);
     std::thread::spawn(sched::idle_quit);
-    if !app_mode() && !server_mode() {
+    update::watch();
+    copy::watch();
+    if !app_mode() && !server_mode() && resumed.is_none() {
         std::thread::spawn(platform::install_app);
     }
-    if server_mode() {
+    if resumed.is_some() {
+        // it was all said before
+    } else if server_mode() {
         http::announce(port);
     } else {
         println!("mp3mkr running at {} (Ctrl+C to quit)", ui_url());
     }
-    if !no_browser() {
+    if !no_browser() && resumed.is_none() {
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(300));
             platform::open_browser(&ui_url());
@@ -255,4 +277,5 @@ fn main() {
     }
     http::serve(listener);
     sync::kill_all();
+    update::restart_if_asked();
 }

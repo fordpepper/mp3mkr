@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
-pub static WOKEN: LazyLock<bool> = LazyLock::new(|| std::env::var("MP3MKR_WAKE").map(|v| !v.is_empty()).unwrap_or(false));
+/// Started for a check that is due: by the phone's alarm, or by waiting with little memory.
+pub static WOKEN: LazyLock<bool> = LazyLock::new(|| std::env::var("MP3MKR_WAKE").map(|v| !v.is_empty()).unwrap_or(false) || crate::doze::resumed().is_some());
 static AUTO_RUNNING: AtomicBool = AtomicBool::new(false);
 pub static HAD_WINDOW: AtomicBool = AtomicBool::new(false);
 /// quit means quit: no alarm for the next check until mp3mkr is opened again
@@ -97,9 +98,17 @@ pub fn scheduler() {
 
 /// When the next automatic check is due (None: none, or not checking while closed).
 pub fn next_wake() -> Option<T> {
+    if !cur().background {
+        return None;
+    }
+    next_check()
+}
+
+/// When the next automatic check is due, while mp3mkr runs.
+pub fn next_check() -> Option<T> {
     let mut c = cfg();
     let s = c.settings().clone();
-    if !s.background || !s.has_schedule() {
+    if !s.has_schedule() {
         return None;
     }
     let mut t: Option<T> = None;
@@ -162,7 +171,8 @@ pub fn needed() -> bool {
         return false; // the phone's alarm wakes us for the next check
     }
     let s = cur();
-    (s.background || no_browser()) && s.has_schedule()
+    // also to copy to a stick when it is plugged in
+    (s.background || no_browser()) && (s.has_schedule() || !s.copy_to.is_empty())
 }
 
 /// Stops mp3mkr once nothing needs it: no window, nothing syncing, no checks
@@ -172,6 +182,9 @@ pub fn idle_quit() {
     while sleep_or_quit(Duration::from_secs(1)) {
         if needed() {
             idle = std::time::Instant::now();
+            if may_doze(0) {
+                crate::doze::wait(next_check().map(|t| t.unix_ms() / 1000).unwrap_or(0), &cur().copy_to, None);
+            }
             continue;
         }
         let had = HAD_WINDOW.load(Ordering::SeqCst);
@@ -192,6 +205,19 @@ pub fn idle_quit() {
         stop_app();
         return;
     }
+}
+
+/// Nothing is going on (with `windows`: no window but the terminal's own), so mp3mkr
+/// can wait with little memory.
+pub fn may_doze(windows: usize) -> bool {
+    HUB.count() <= windows
+        && first_tick_passed()
+        && !AUTO_RUNNING.load(Ordering::SeqCst)
+        && !busy_now()
+        && crate::copy::status().is_null()
+        && !quitting()
+        && crate::doze::quiet()
+        && !app_mode()
 }
 
 /// Checks every idle playlist, then syncs or notifies.

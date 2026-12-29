@@ -36,7 +36,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- "Share" a playlist from Apple Music, Spotify or YouTube Music -->
+            <!-- "Share" a playlist from Apple Music, Spotify, YouTube Music, Deezer, SoundCloud or TIDAL -->
             <intent-filter android:label="Add to mp3mkr">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

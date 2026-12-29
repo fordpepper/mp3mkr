@@ -38,6 +38,7 @@ pub fn load_manifest(dir: &Path) -> Manifest {
         .unwrap_or_default()
 }
 pub fn save_manifest(dir: &Path, m: &mut Manifest) {
+    crate::copy::changed(); // the stick gets it too
     m.folder = dir.to_string_lossy().into_owned();
     if let Ok(b) = serde_json::to_vec_pretty(m) {
         if write_atomic(&manifest_path(dir), &b).is_ok() {
@@ -46,6 +47,7 @@ pub fn save_manifest(dir: &Path, m: &mut Manifest) {
     }
 }
 pub fn delete_manifest(dir: &Path) {
+    crate::copy::changed();
     let _ = std::fs::remove_file(manifest_path(dir));
     let _ = std::fs::remove_file(old_manifest_path(dir));
 }
@@ -111,8 +113,6 @@ pub struct Listing {
     pub songs: Vec<Listed>,
     /// the ids of those the service took away
     pub lost: Vec<String>,
-    /// uploads taken away whose song the list has as another upload too
-    pub twins: Vec<sources::Twin>,
 }
 /// Every playlist, since the last time it was read.
 pub static LISTS: LazyLock<Mutex<HashMap<String, Listing>>> = LazyLock::new(Default::default);
@@ -120,13 +120,13 @@ pub static LISTS: LazyLock<Mutex<HashMap<String, Listing>>> = LazyLock::new(Defa
 fn remember(id: &str, f: &sources::Fetched) {
     let songs = f.tracks.iter().map(|t| (t.id.clone(), t.title.clone(), t.artist.clone(), t.dur_ms / 1000)).collect();
     let lost = f.lost.clone();
-    LISTS.lock().unwrap().insert(id.to_string(), Listing { songs, lost: lost.clone(), twins: f.twins.clone() });
-    crate::lost::look_up(lost);
+    LISTS.lock().unwrap().insert(id.to_string(), Listing { songs, lost: lost.clone() });
+    crate::lost::look_up(lost.iter().map(|i| sources::base_id(i).to_string()).collect());
 }
 
 /// How many entries the service shows for the list: also the ones it took away.
 fn entries(f: &sources::Fetched) -> i64 {
-    (f.tracks.len() + f.twins.len() + f.lost.len()) as i64
+    (f.tracks.len() + f.lost.len()) as i64
 }
 
 fn playlist(id: &str) -> Option<Playlist> {
@@ -136,6 +136,7 @@ fn playlist(id: &str) -> Option<Playlist> {
 // ---------------------------------------------------------------- check
 
 pub fn check_playlist(id: &str) {
+    let _j = crate::doze::job();
     let p = {
         let mut c = cfg();
         let Some(p) = c.find(id) else { return };
@@ -174,7 +175,7 @@ pub fn check_playlist(id: &str) {
     let dir = pp.folder().unwrap();
     let man = load_manifest(&dir);
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id) && !f.twins.iter().any(|t| t.id == *id));
+    removed.retain(|id| !f.lost.contains(id));
     pp.added = added.len() as i64;
     pp.removed = removed.len() as i64;
     pp.pending = list_or_none(added.iter().take(100).map(|t| format!("{} - {}", t.artist, t.title)).collect());
@@ -203,6 +204,7 @@ pub fn check_playlist(id: &str) {
         removed.len()
     );
     crate::covers::repair(id, &dir, &f.tracks);
+    crate::extras::repair(id, &dir);
 }
 
 fn list_or_none(v: Vec<String>) -> Option<Vec<String>> {
@@ -442,6 +444,7 @@ pub fn pause_all(on: bool) {
 // ---------------------------------------------------------------- sync
 
 pub fn sync_playlist(id: &str) {
+    let _j = crate::doze::job();
     set_state(id, |p| {
         p.state = "syncing".into();
         p.phase = "Reading playlist".into();
@@ -518,7 +521,7 @@ fn sync_inner(id: &str) {
     let mut man = load_manifest(&dir);
     man.url = p.url.clone();
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id) && !f.twins.iter().any(|t| t.id == *id)); // taken off the service: the copy is all that is left
+    removed.retain(|id| !f.lost.contains(id)); // taken off the service: the copy is all that is left
     let renew = RENEW.lock().unwrap().remove(id);
     logf!("Syncing {}: {} new, {} removed", f.name, added.len(), removed.len());
     if added.is_empty() && removed.is_empty() && !renew {
@@ -741,6 +744,7 @@ fn sync_inner(id: &str) {
     );
     platform::media_scan(&dir);
     crate::covers::repair(id, &dir, &f.tracks);
+    crate::extras::repair(id, &dir);
 }
 
 fn make_temp_dir() -> PathBuf {
@@ -900,7 +904,7 @@ fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Jo
                             m.id
                         );
                     } else {
-                        logf!("  found {} - {} ({}) → youtu.be/{}", t.artist, t.title, mmss(t.dur_ms / 1000), t.ytid);
+                        logf!("  found {} - {} ({}) → {}", t.artist, t.title, mmss(t.dur_ms / 1000), sources::media_url(&t.ytid).replace("https://music.youtube.com/watch?v=", "youtu.be/"));
                     }
                     *j.t.lock().unwrap() = t;
                     out.lock().unwrap().push(j.clone());
@@ -1061,16 +1065,21 @@ fn download_all(r: &Arc<SyncRun>, jobs: &[Arc<Job>], procs: usize) -> Vec<Arc<Jo
     failed
 }
 
-static RE_YT_ERR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ERROR: \[[^\]]+\] ([\w-]{11}): (.*)$").unwrap());
+static RE_YT_ERR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ERROR: \[[^\]]+\] ([\w-]+): (.*)$").unwrap());
 
 /// Downloads one batch. Returns the songs that failed and those a pause stopped.
 fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSender<(Arc<Job>, PathBuf)>) -> (Vec<Arc<Job>>, Vec<Arc<Job>>) {
+    // by the id yt-dlp gives each download; and where it is
     let mut by_id: Vec<(String, Vec<Arc<Job>>)> = Vec::new();
+    let mut urls = String::new();
     for j in batch {
         let yt = j.t.lock().unwrap().ytid.clone();
-        match by_id.iter_mut().find(|(id, _)| *id == yt) {
+        match by_id.iter_mut().find(|(id, _)| id == sources::media_id(&yt)) {
             Some((_, v)) => v.push(j.clone()),
-            None => by_id.push((yt, vec![j.clone()])),
+            None => {
+                urls += &format!("{}\n", sources::media_url(&yt));
+                by_id.push((sources::media_id(&yt).to_string(), vec![j.clone()]));
+            }
         }
     }
     let fail_all = |e: String| {
@@ -1083,7 +1092,6 @@ fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSe
     let mut rnd = [0u8; 4];
     let _ = getrandom::getrandom(&mut rnd);
     let list = tmp.join(format!("batch-{}.txt", u32::from_le_bytes(rnd)));
-    let urls: String = by_id.iter().map(|(id, _)| format!("https://music.youtube.com/watch?v={id}\n")).collect();
     if let Err(e) = std::fs::write(&list, urls) {
         return fail_all(e.to_string());
     }
@@ -1154,12 +1162,27 @@ fn run_batch(r: &Arc<SyncRun>, batch: &[Arc<Job>], enc: &std::sync::mpsc::SyncSe
                             g.sizes.push(st.len() as f64);
                             let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
                             drop(g);
-                            logf!("  ↓ downloaded youtu.be/{} ({}, {})", id, mb(st.len() as f64), ext);
+                            logf!("  ↓ downloaded {id} ({}, {})", mb(st.len() as f64), ext);
                         }
                     }
                     if let Some((_, js)) = by_id.iter().find(|(i, _)| *i == id) {
-                        for j in js {
-                            let _ = enc.send((j.clone(), path.clone()));
+                        // a song the list has twice (or two songs with one upload): each
+                        // gets its own copy, as each one's file is deleted when it is done
+                        let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+                        let copies: Vec<PathBuf> = (0..js.len())
+                            .map(|k| {
+                                if k == 0 {
+                                    return path.clone();
+                                }
+                                let p = path.with_extension(format!("{k}.{ext}"));
+                                if std::fs::hard_link(&path, &p).is_err() {
+                                    let _ = std::fs::copy(&path, &p);
+                                }
+                                p
+                            })
+                            .collect();
+                        for (j, p) in js.iter().zip(copies) {
+                            let _ = enc.send((j.clone(), p));
                         }
                     }
                 }
@@ -1255,7 +1278,8 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
         g.used.insert(file.to_lowercase());
         file
     };
-    let res = encode_mp3(&t, path, cover_path.as_deref(), &r.dir.join(&file), &t.ytid);
+    // a song the list has twice is made twice at once: each one in a file of its own
+    let res = encode_mp3(&t, path, cover_path.as_deref(), &r.dir.join(&file), &t.id.replace('#', "-"));
     let _ = std::fs::remove_file(path);
     if let Some(c) = &cover_path {
         let _ = std::fs::remove_file(c);
@@ -1268,6 +1292,21 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
         Ok(()) => {
             j.ok.store(true, Ordering::SeqCst);
             j.t.lock().unwrap().err.clear();
+            let mut e = MEntry {
+                file: file.clone(),
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                dur: t.dur_ms / 1000,
+                yt: t.ytid.clone(),
+                tagged: true,
+                m: sources::MATCHER,
+                c: crate::covers::RULES,
+                q: SOUND,
+                ..Default::default()
+            };
+            merge_meta(&mut e, &t);
+            // its words and volume, when the settings ask for them
+            crate::extras::fresh(&r.dir.join(&file), &mut e, &t.album);
             {
                 let mut g = r.lock();
                 // a song that was there before (another version): only now its old file goes
@@ -1277,19 +1316,6 @@ fn finish(r: &Arc<SyncRun>, j: &Arc<Job>, path: &Path) {
                         g.used.remove(&old.to_lowercase());
                     }
                 }
-                let mut e = MEntry {
-                    file: file.clone(),
-                    title: t.title.clone(),
-                    artist: t.artist.clone(),
-                    dur: t.dur_ms / 1000,
-                    yt: t.ytid.clone(),
-                    tagged: true,
-                    m: sources::MATCHER,
-                    c: crate::covers::RULES,
-                    q: SOUND,
-                    ..Default::default()
-                };
-                merge_meta(&mut e, &t);
                 g.man.tracks.insert(t.id.clone(), e);
                 let mut man = std::mem::take(&mut g.man);
                 save_manifest(&r.dir, &mut man);
@@ -1420,6 +1446,7 @@ static RENAME_MORE: AtomicBool = AtomicBool::new(false);
 /// Renames every playlist's files to the current pattern. Calls while a pass
 /// runs are folded into one more pass afterwards.
 pub fn rename_all() {
+    let _j = crate::doze::job();
     RENAME_MORE.store(true, Ordering::SeqCst);
     while RENAME_MORE.load(Ordering::SeqCst) {
         let Ok(_g) = RENAME_MU.try_lock() else { return };

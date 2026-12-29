@@ -1,15 +1,27 @@
 # mp3mkr
 
-Keeps playlists from **Apple Music**, **Spotify** and **YouTube Music** as fully
-tagged MP3 files in a folder — for MP3 players, car stereos and phones.
+Keeps playlists from **Apple Music**, **Spotify**, **YouTube Music**, **Deezer**,
+**SoundCloud** and **TIDAL** as fully tagged MP3 files in a folder — for MP3 players,
+car stereos and phones.
 
-- Paste a playlist link, pick a folder, press **Sync**.
+- Paste a playlist link once. After that, one button does it all: **check & sync** looks
+  at every playlist, downloads what is new and removes what is gone.
 - Songs come from YouTube: the artist's own studio version, explicit when there is one,
   never a live, festival, karaoke or cover version. Songs found by an older version of
   the search are looked at once more and swapped when a clearly better one turns up.
-- Title, artist, album, track number, year, genre and cover art are written into each file.
+  SoundCloud songs come from SoundCloud itself.
+- Title, artist, album, track number, year, genre and cover art are written into each file,
+  and with *lyrics* on also the words of the song (from [LRCLIB](https://lrclib.net)).
+- *Same volume* turns loud songs down, so all of them play about as loud. Like mp3gain it
+  changes the MP3 itself without making it anew, so turning it off puts every song back as it was.
+- *Copy to* a USB stick or MP3 player: whenever it is plugged in, new songs are copied to it
+  and songs that are gone are taken off it. Only files mp3mkr put there are ever touched.
+- TIDAL shares only the first 50 songs of a playlist without an account; songs after those
+  are not synced.
+- A song that is in a playlist twice is in the folder twice (`Song.mp3`, `Song (2).mp3`), so
+  the number of songs is the same as in the app.
 - Songs removed from the playlist are removed from the folder (can be turned off).
-- File names: pick a preset or type your own pattern, for example `ar - t` → `Artist - Title.mp3`.
+- File names: `Title`, `Artist - Title` or `01 Title`.
 - Each playlist gets its own folder, or its songs go straight into the folder you pick;
   folders can be changed any time in *Settings* and the songs move along.
 - Covers, names and albums are the ones the service shows for that very song. Songs saved by
@@ -21,11 +33,10 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
   it, that one is used, as YouTube Music does. Otherwise mp3mkr looks for another upload by the
   song's name, which it gets from the Internet Archive. Only songs whose name cannot be found are
   listed as taken off, with the reason YouTube gives.
-- *Check downloads* looks which songs are really there. The list shows every song of the
-  playlist: `[x]` downloaded, `[ ]` not yet, `[!]` failed, `[-]` taken off YouTube, `[=]` an
-  upload taken off YouTube whose song the playlist has again (YouTube Music counts both, so
-  the numbers are the same as there).
-- *Songs* on the first page lists every song of every playlist, with the same marks.
+- A playlist's page lists every song: `[x]` downloaded, `[ ]` not yet, `[!]` failed,
+  `[-]` taken off YouTube. *Songs* on the first page lists every song of every playlist.
+- When a new version is out, *update* shows up on the first page: it puts the new version in
+  place and starts it again. Nothing is changed before you choose it.
 - The page in the browser is the terminal version's own screen: it looks the same and works
   the same, with the keyboard, or with clicks, taps, the mouse wheel and swipes. Nothing on it
   moves. Fourteen colour palettes (terminal, light, Arch, one made from your newest covers, …)
@@ -33,7 +44,8 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - Song lists can be searched. Downloads can be paused.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
-- Written in Rust: it uses about 3 MB of memory while it waits.
+- Written in Rust. On Linux it waits with less than 1 MB of memory (see [Memory](#memory)).
+- More at [fordpepper.github.io/mp3mkr](https://fordpepper.github.io/mp3mkr/).
 
 ![mp3mkr](docs/screenshot.jpg)
 
@@ -82,17 +94,18 @@ same screen.
 | Key | What it does |
 |-----|--------------|
 | Tab, ↑ ↓ | move from row to row, and through the songs (also Page Up/Down, Home, End) |
-| Enter | on the link: download it, or sync everything when it is empty; on a playlist: open it; on *sync*, *check* and so on: run it |
+| Enter | on *check & sync*: look at every playlist and download what is new; on the link: add it; on a playlist: open it; on *redo*, *open* and so on: run it |
 | ← → | pick what to run, or change a setting (or type the choice, like `192`) |
 | Esc | back to the first page; there it quits (the page stays open) |
 | Ctrl+C | quit |
 | Click, tap, wheel, swipe | on the page: pick a row, a choice or a button; scroll through the songs |
 
-A playlist's page has sync, check, redo (songs from older versions again, for the better sound),
-open, remove, delete, its folder and the list of its songs. *Settings* has the automatic
-checks (every so many minutes, at a time of day), what happens with changes, sound quality,
-covers, downloads at once and file names; on the page also its colours and *quit*. With *when closed: keep checking*, a copy without a
-screen goes on after you quit; `stop` ends it.
+A playlist's page has check & sync, redo (songs from older versions again, for the better
+sound), open, remove, delete, its folder and the list of its songs. *Settings* has the
+automatic checks (every so many minutes, at a time of day), what happens with changes, sound
+quality, covers, file names, lyrics, same volume and copy to; on the page also its colours and
+*quit*. With *when closed: keep checking*, a copy without a screen goes on after you quit;
+`stop` ends it.
 
 Commands for scripts and servers:
 
@@ -107,6 +120,25 @@ mp3mkr-linux-terminal-lite preview LINK              which YouTube version each 
 It uses the same playlists and settings as the app. When the app (or the server, with
 `-port 47824`) is already running, the terminal shows and drives that one. Every other
 version does the same with `-terminal`, for example `./mp3mkr-linux-web -terminal sync all`.
+
+## Memory
+
+On Linux, mp3mkr waits with less than 1 MB of memory. After half a minute with nothing to do,
+it starts itself anew in the same process as a small waiter: that keeps only the port (and in the
+terminal, the screen as it is) and gives back the rest. Every 3 seconds the waiter looks for a
+visitor on the port, a key or a new size of the terminal, the time of the next check and the USB
+stick; then all of mp3mkr is back in a few milliseconds and goes on where it was.
+
+| Measured on Linux 7.3, x64 (`VmRSS` in `/proc/PID/status`) | Memory |
+|---|---|
+| Waiting in the background, as the server, or with the page closed | 216 kB |
+| Waiting with the terminal screen open | 300 kB |
+| An empty Rust program that only sleeps (static, musl), for comparison | 352–372 kB |
+| Checking, downloading, or while you use it | 4–8 MB |
+
+Why not less: when code runs, Linux maps it 64 kB at a time (16 pages, "fault-around"), so even
+the tiny waiting loop costs 64 kB of code. The rest is the program's writable data (about 70 kB),
+its stack and a little heap. On macOS and Windows mp3mkr waits as before, with about 3 MB.
 
 ## Run it on a home server (Linux)
 
@@ -129,20 +161,6 @@ and its own playlists and settings, so it can run next to the normal app.
 - The link holds a key: anyone with it can use mp3mkr, so keep it private.
   `-new-key` makes a new one; `-port 8080` picks another port. Any other build does
   the same with `-serve`.
-
-## File name codes
-
-| Code | Becomes | Code | Becomes |
-|------|---------|------|---------|
-| `t`  | title | `n`  | position in the playlist (01, 02, …) |
-| `ar` | artist | `tn` | track number on the album |
-| `fa` | main artist | `d`  | disc number |
-| `a`  | album | `y`  | year |
-| `aa` | album artist | `g`  | genre |
-| `p`  | playlist name | | |
-
-Codes are whole words; everything else is kept as typed. Text in `'quotes'` is
-never replaced. When a value is missing, the separators around it are dropped.
 
 ## Build
 

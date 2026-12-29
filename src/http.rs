@@ -96,6 +96,7 @@ pub fn ask_to_quit(port: u16) -> Result<(), String> {
 }
 
 pub fn serve(l: TcpListener) {
+    crate::doze::keep(&l);
     let _ = l.set_nonblocking(true);
     while !quitting() {
         match l.accept() {
@@ -209,6 +210,7 @@ fn write_resp(s: &mut TcpStream, r: &Resp, keep: bool) -> std::io::Result<()> {
 }
 
 fn conn(s: TcpStream, peer: SocketAddr) {
+    let _j = crate::doze::job();
     let _ = s.set_read_timeout(Some(Duration::from_secs(75)));
     let _ = s.set_nodelay(true);
     let Ok(mut w) = s.try_clone() else { return };
