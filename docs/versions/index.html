@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Every version of mp3mkr, with pictures</title>
+<meta name="description" content="What changed in each version of mp3mkr, from 1.0 to 7.1, with pictures of each.">
+<meta name="theme-color" content="#eef0f3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312263a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%231793d1'/%3E%3C/svg%3E">
+<link rel="preload" href="../fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Archivo";src:url(../fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:"Adwaita Mono";src:url(../fonts/adwaita-mono-regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Adwaita Mono";src:url(../fonts/adwaita-mono-bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{--bg:#eef0f3;--card:#f8f9fb;--ink:#16181d;--slate:#5a606d;--rule:#d2d7df;--rule-soft:#e3e7ec;--blue:#1793d1;
+  --mono:"Adwaita Mono",ui-monospace,monospace;--sans:"Archivo",system-ui,sans-serif;
+  --gut:max(clamp(20px,5vw,56px), env(safe-area-inset-left), env(safe-area-inset-right))}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1.0625rem/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:4px}
+.wrap{width:min(1180px, 100% - 2*var(--gut));margin-inline:auto}
+h1,h2{font-family:var(--sans);font-variation-settings:"wdth" 88;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.4rem,5.4vw,4.4rem);font-weight:720;line-height:.98;letter-spacing:-.026em;margin-bottom:22px}
+h2{font-size:clamp(1.9rem,3.4vw,2.6rem);font-weight:700;line-height:1;letter-spacing:-.012em;font-variant-numeric:tabular-nums}
+p{margin:0 0 1em;max-width:62ch}
+.quiet{color:var(--slate)}
+code{font:400 .9em var(--mono)}
+.bar{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--rule-soft)}
+.bar .wrap{display:flex;align-items:center;height:60px}
+.mark{font:700 1.05rem var(--mono);text-decoration:none;margin-right:auto;padding:12px 0}
+.bar nav a{text-decoration:none;color:var(--slate);padding:12px 0 12px 20px}
+@media (hover:hover){.bar nav a:hover{color:var(--ink)}}
+.top{padding-block:clamp(40px,7vw,96px) clamp(24px,4vw,48px)}
+.top .lead{font-size:clamp(1.1rem,1.45vw,1.25rem);max-width:46ch}
+.jump{display:flex;flex-wrap:wrap;gap:2px 0;margin:28px 0 0;padding:0;font-variant-numeric:tabular-nums}
+.jump a{padding:8px 16px 8px 0;color:var(--slate);text-decoration:none}
+@media (hover:hover){.jump a:hover{color:var(--ink);text-decoration:underline}}
+.v{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:20px clamp(24px,4vw,56px);padding-block:clamp(40px,6vw,72px);border-top:1px solid var(--rule)}
+.vh p{margin-top:10px;font-size:.95rem}
+.notes{margin:0;padding-left:1.1em;max-width:70ch}
+.notes li{margin-bottom:.45em}
+.pics{grid-column:2;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:28px 24px;margin-top:12px}
+figure{margin:0;grid-column:span 6}
+figure.wide{grid-column:span 12}
+figure.phone{grid-column:span 4}
+figure img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--rule);background:#fff}
+figure.term img{background:#1d1d1f}
+figcaption{margin-top:10px;font-size:.93rem;line-height:1.45;color:var(--slate)}
+@media (max-width:900px){.v{grid-template-columns:minmax(0,1fr)}.pics{grid-column:1}}
+@media (max-width:640px){figure,figure.wide{grid-column:span 12}figure.phone{grid-column:span 6}}
+footer{padding-block:40px max(56px, env(safe-area-inset-bottom));border-top:1px solid var(--rule);color:var(--slate);font-size:.92rem}
+footer p{margin:0 0 6px}
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap"><a class="mark" href="../">mp3mkr</a><nav><a href="../#download">Download</a></nav></div></header>
+<main>
+<div class="wrap top">
+  <h1>Every version, with pictures</h1>
+  <p class="lead">What changed from 1.0 to 7.1, newest first. The pictures were taken of each version again, with the same made-up playlists.</p>
+  <nav class="jump" aria-label="Versions"><a href="#v7.1">7.1</a><a href="#v7.0">7.0</a><a href="#v6.0">6.0</a><a href="#v5.1">5.1</a><a href="#v5.0">5.0</a><a href="#v4.1">4.1</a><a href="#v4.0">4.0</a><a href="#v3.0">3.0</a><a href="#v2.10">2.10</a><a href="#v2.9">2.9</a><a href="#v2.8">2.8</a><a href="#v2.7">2.7</a><a href="#v2.6">2.6</a><a href="#v2.5">2.5</a><a href="#v2.4">2.4</a><a href="#v2.3">2.3</a><a href="#v2.2">2.2</a><a href="#v2.1">2.1</a><a href="#v2.0">2.0</a><a href="#v1.5">1.5</a><a href="#v1.4">1.4</a><a href="#v1.3">1.3</a><a href="#v1.2">1.2</a><a href="#v1.1">1.1</a><a href="#v1.0">1.0</a></nav>
+</div>
+<div class="wrap">
+<section class="v" id="v7.1">
+  <div class="vh"><h2>7.1</h2><p class="quiet"><time datetime="2026-12-29">29 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v7.1">release notes</a></p></div>
+  <ul class="notes"><li><em>brackets: remove</em> takes the (…) and […] parts off song names, in the files, their tags and the lists. <em>keep</em> puts them back.</li><li>The colours in the terminal too.</li><li>The colour row stays in the column, with ‹ and ›.</li></ul>
+  <div class="pics"><figure class="term"><a href="7.1/t-settings.png"><img src="7.1/t-settings.png" width="684" height="873" loading="lazy" alt="The terminal in Sunset, with brackets and the colours."></a><figcaption>The terminal in Sunset, with brackets and the colours.</figcaption></figure><figure class="term"><a href="7.1/t-songs-keep.png"><img src="7.1/t-songs-keep.png" width="829" height="1012" loading="lazy" alt="brackets: keep."></a><figcaption>brackets: keep.</figcaption></figure><figure class="term"><a href="7.1/t-songs-remove.png"><img src="7.1/t-songs-remove.png" width="829" height="1012" loading="lazy" alt="brackets: remove. The marks are ✓ now."></a><figcaption>brackets: remove. The marks are ✓ now.</figcaption></figure><figure class="desk"><a href="7.1/settings.jpg"><img src="7.1/settings.jpg" width="648" height="698" loading="lazy" alt="The page: the colour row stays in the column."></a><figcaption>The page: the colour row stays in the column.</figcaption></figure></div>
+</section>
+<section class="v" id="v7.0">
+  <div class="vh"><h2>7.0</h2><p class="quiet"><time datetime="2026-12-29">29 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v7.0">release notes</a></p></div>
+  <ul class="notes"><li>One button: <em>check &amp; sync</em>. Adding a playlist is one small line.</li><li>Deezer, SoundCloud and TIDAL links.</li><li>Settings for lyrics in the MP3, the same volume for all songs, and a copy on a USB stick.</li><li>Songs in a playlist twice are downloaded twice. It updates itself, and waits with less than 1 MB on Linux.</li></ul>
+  <div class="pics"><figure class="desk"><a href="7.0/home.jpg"><img src="7.0/home.jpg" width="780" height="467" loading="lazy" alt="check &amp; sync on top."></a><figcaption>check &amp; sync on top.</figcaption></figure><figure class="desk"><a href="7.0/settings.jpg"><img src="7.0/settings.jpg" width="947" height="677" loading="lazy" alt="lyrics, same volume and copy to. The colours still run off to the right."></a><figcaption>lyrics, same volume and copy to. The colours still run off to the right.</figcaption></figure><figure class="term"><a href="7.0/t-home.png"><img src="7.0/t-home.png" width="851" height="576" loading="lazy" alt="The same in the terminal."></a><figcaption>The same in the terminal.</figcaption></figure></div>
+</section>
+<section class="v" id="v6.0">
+  <div class="vh"><h2>6.0</h2><p class="quiet"><time datetime="2026-12-29">29 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v6.0">release notes</a></p></div>
+  <ul class="notes"><li>The page is the terminal version&#x27;s own screen, for the keyboard, clicks, taps and the wheel.</li><li>Fourteen colour palettes and your own two colours.</li><li><em>songs</em> lists every song of every playlist.</li><li>The count matches YouTube Music.</li></ul>
+  <div class="pics"><figure class="desk"><a href="6.0/home.jpg"><img src="6.0/home.jpg" width="663" height="446" loading="lazy" alt="The page is the terminal screen."></a><figcaption>The page is the terminal screen.</figcaption></figure><figure class="desk"><a href="6.0/settings.jpg"><img src="6.0/settings.jpg" width="917" height="614" loading="lazy" alt="Settings with the colours, here those of the covers."></a><figcaption>Settings with the colours, here those of the covers.</figcaption></figure><figure class="desk"><a href="6.0/songs.jpg"><img src="6.0/songs.jpg" width="670" height="800" loading="lazy" alt="Every song of every playlist."></a><figcaption>Every song of every playlist.</figcaption></figure><figure class="phone"><a href="6.0/phone.jpg"><img src="6.0/phone.jpg" width="585" height="1266" loading="lazy" alt="On a phone."></a><figcaption>On a phone.</figcaption></figure></div>
+</section>
+<section class="v" id="v5.1">
+  <div class="vh"><h2>5.1</h2><p class="quiet"><time datetime="2026-12-29">29 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v5.1">release notes</a></p></div>
+  <ul class="notes"><li>A song taken off YouTube is not given up: another upload of it is used, the way YouTube Music does.</li></ul>
+  <div class="pics"><figure class="desk"><a href="5.1/list.jpg"><img src="5.1/list.jpg" width="972" height="800" loading="lazy" alt="The song list: only songs nobody uploaded again stay marked as taken off."></a><figcaption>The song list: only songs nobody uploaded again stay marked as taken off.</figcaption></figure></div>
+</section>
+<section class="v" id="v5.0">
+  <div class="vh"><h2>5.0</h2><p class="quiet"><time datetime="2026-12-20">20 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v5.0">release notes</a></p></div>
+  <ul class="notes"><li>The page looks like a terminal, with a prompt for links and commands like <code>sync</code> and <code>help</code>.</li><li><em>Check downloads</em>, and a list of every song: downloaded, not yet, failed, or taken off YouTube, with the reason.</li><li>The terminal version can do everything the page can.</li></ul>
+  <div class="pics"><figure class="desk"><a href="5.0/home.jpg"><img src="5.0/home.jpg" width="970" height="316" loading="lazy" alt="The page as a terminal."></a><figcaption>The page as a terminal.</figcaption></figure><figure class="desk"><a href="5.0/list.jpg"><img src="5.0/list.jpg" width="972" height="800" loading="lazy" alt="Every song with its mark."></a><figcaption>Every song with its mark.</figcaption></figure><figure class="term"><a href="5.0/t-home.png"><img src="5.0/t-home.png" width="723" height="549" loading="lazy" alt="The terminal version with sync all, check downloads and settings."></a><figcaption>The terminal version with sync all, check downloads and settings.</figcaption></figure></div>
+</section>
+<section class="v" id="v4.1">
+  <div class="vh"><h2>4.1</h2><p class="quiet"><time datetime="2026-12-20">20 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v4.1">release notes</a></p></div>
+  <ul class="notes"><li>The terminal version is one plain screen for the keyboard: the link, the playlists, four settings and the path.</li><li>It works in every version with <code>-terminal</code>.</li></ul>
+  <div class="pics"><figure class="term"><a href="4.1/t-home.png"><img src="4.1/t-home.png" width="723" height="603" loading="lazy" alt="The one screen of the terminal version."></a><figcaption>The one screen of the terminal version.</figcaption></figure><figure class="term"><a href="4.1/t-settings.png"><img src="4.1/t-settings.png" width="723" height="603" loading="lazy" alt="A setting chosen, with what it does below."></a><figcaption>A setting chosen, with what it does below.</figcaption></figure></div>
+</section>
+<section class="v" id="v4.0">
+  <div class="vh"><h2>4.0</h2><p class="quiet"><time datetime="2026-12-20">20 December 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v4.0">release notes</a></p></div>
+  <ul class="notes"><li>The right covers, artists and albums, from YouTube Music or Spotify for that exact song.</li><li>Less noise: MP3s with 320 kbit/s.</li><li><em>Download again</em> replaces songs from older versions.</li><li>A new plain page: nothing moves, buttons always look the same, settings on one page.</li></ul>
+  <div class="pics"><figure class="desk"><a href="4.0/home.jpg"><img src="4.0/home.jpg" width="1200" height="800" loading="lazy" alt="The plain page: playlists and one main button."></a><figcaption>The plain page: playlists and one main button.</figcaption></figure><figure class="desk"><a href="4.0/list.jpg"><img src="4.0/list.jpg" width="1200" height="800" loading="lazy" alt="A playlist: what failed, what is new, what is saved."></a><figcaption>A playlist: what failed, what is new, what is saved.</figcaption></figure><figure class="desk"><a href="4.0/settings.jpg"><img src="4.0/settings.jpg" width="1200" height="2055" loading="lazy" alt="All settings on one page."></a><figcaption>All settings on one page.</figcaption></figure><figure class="phone"><a href="4.0/phone.jpg"><img src="4.0/phone.jpg" width="585" height="1266" loading="lazy" alt="A playlist on a phone."></a><figcaption>A playlist on a phone.</figcaption></figure></div>
+</section>
+<section class="v" id="v3.0">
+  <div class="vh"><h2>3.0</h2><p class="quiet"><time datetime="2026-11-22">22 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v3.0">release notes</a></p></div>
+  <ul class="notes"><li>Tap a cover to find its song.</li><li>Search in the song list, by title or artist.</li></ul>
+  <div class="pics"><figure class="desk"><a href="3.0/cover.jpg"><img src="3.0/cover.jpg" width="1200" height="800" loading="lazy" alt="A cover tapped: the list opens at its song."></a><figcaption>A cover tapped: the list opens at its song.</figcaption></figure><figure class="desk"><a href="3.0/search.jpg"><img src="3.0/search.jpg" width="1200" height="800" loading="lazy" alt="Searching for &quot;night&quot;."></a><figcaption>Searching for &quot;night&quot;.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.10">
+  <div class="vh"><h2>2.10</h2><p class="quiet"><time datetime="2026-11-22">22 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.10">release notes</a></p></div>
+  <ul class="notes"><li>Songs saved without a cover get one at the next check.</li><li>The six covers at the top are random ones of the ten songs saved last, never the same twice.</li><li>A palette made from those covers, and a wall of all the other covers filling the screen.</li></ul>
+  <div class="pics"><figure class="wide"><a href="2.10/wall.jpg"><img src="2.10/wall.jpg" width="1200" height="1150" loading="lazy" alt="The cover wall at the bottom."></a><figcaption>The cover wall at the bottom.</figcaption></figure><figure class="desk"><a href="2.10/menu.jpg"><img src="2.10/menu.jpg" width="1200" height="800" loading="lazy" alt="The first palette takes its colours from the six covers."></a><figcaption>The first palette takes its colours from the six covers.</figcaption></figure><figure class="phone"><a href="2.10/phone.jpg"><img src="2.10/phone.jpg" width="585" height="1266" loading="lazy" alt="Phones show all six covers."></a><figcaption>Phones show all six covers.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.9">
+  <div class="vh"><h2>2.9</h2><p class="quiet"><time datetime="2026-11-20">20 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.9">release notes</a></p></div>
+  <ul class="notes"><li>The 2.7 look is back, with the whole sync animation.</li><li>Animations play on phones too, and phones show the saved count while syncing.</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.9/sync.jpg"><img src="2.9/sync.jpg" width="1200" height="800" loading="lazy" alt="Gradients and the striped bar again."></a><figcaption>Gradients and the striped bar again.</figcaption></figure><figure class="phone"><a href="2.9/phone-sync.jpg"><img src="2.9/phone-sync.jpg" width="585" height="1266" loading="lazy" alt="A sync on a phone, with 31/79 in the corner."></a><figcaption>A sync on a phone, with 31/79 in the corner.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.8">
+  <div class="vh"><h2>2.8</h2><p class="quiet"><time datetime="2026-11-20">20 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.8">release notes</a></p></div>
+  <ul class="notes"><li>A plainer look: no gradients, glows or blur. Buttons, logo and bar in one solid colour.</li><li>New installs start with Ocean (blue).</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.8/home.jpg"><img src="2.8/home.jpg" width="1200" height="800" loading="lazy" alt="Plain and blue."></a><figcaption>Plain and blue.</figcaption></figure><figure class="desk"><a href="2.8/sync.jpg"><img src="2.8/sync.jpg" width="1200" height="800" loading="lazy" alt="A plain progress bar."></a><figcaption>A plain progress bar.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.7">
+  <div class="vh"><h2>2.7</h2><p class="quiet"><time datetime="2026-11-20">20 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.7">release notes</a></p></div>
+  <ul class="notes"><li>The settings stay in their window.</li><li>A new download animation: a striped bar in your colours, a note for every saved song, an arrow dropping into a tray.</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.7/sync.jpg"><img src="2.7/sync.jpg" width="1200" height="800" loading="lazy" alt="The striped bar while syncing."></a><figcaption>The striped bar while syncing.</figcaption></figure><figure class="desk"><a href="2.7/settings.jpg"><img src="2.7/settings.jpg" width="1200" height="800" loading="lazy" alt="Settings only in their own window."></a><figcaption>Settings only in their own window.</figcaption></figure><figure class="phone"><a href="2.7/phone-sync.jpg"><img src="2.7/phone-sync.jpg" width="585" height="1266" loading="lazy" alt="The sync on a phone."></a><figcaption>The sync on a phone.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.6">
+  <div class="vh"><h2>2.6</h2><p class="quiet"><time datetime="2026-11-20">20 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.6">release notes</a></p></div>
+  <ul class="notes"><li>Tidier settings: three tabs, with the settings in small groups under short headings.</li><li>Only the palette&#x27;s colours: no more orange, green and red.</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.6/settings.jpg"><img src="2.6/settings.jpg" width="1200" height="800" loading="lazy" alt="Sync: look for changes, when a playlist changed, in the background."></a><figcaption>Sync: look for changes, when a playlist changed, in the background.</figcaption></figure><figure class="desk"><a href="2.6/songs-tab.jpg"><img src="2.6/songs-tab.jpg" width="1200" height="800" loading="lazy" alt="Songs: sound, file names, more."></a><figcaption>Songs: sound, file names, more.</figcaption></figure><figure class="desk"><a href="2.6/home.jpg"><img src="2.6/home.jpg" width="1200" height="800" loading="lazy" alt="The top card in a wash of the palette&#x27;s two colours."></a><figcaption>The top card in a wash of the palette&#x27;s two colours.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.5">
+  <div class="vh"><h2>2.5</h2><p class="quiet"><time datetime="2026-11-20">20 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.5">release notes</a></p></div>
+  <ul class="notes"><li>A fresher look: one colour instead of grey, rounder buttons, no more capitals.</li><li>Ten colour palettes, each light and dark, and your own.</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.5/home.jpg"><img src="2.5/home.jpg" width="1200" height="800" loading="lazy" alt="The new look in Violet."></a><figcaption>The new look in Violet.</figcaption></figure><figure class="desk"><a href="2.5/colours.jpg"><img src="2.5/colours.jpg" width="1200" height="800" loading="lazy" alt="The ⋯ menu with the palettes and + for your own."></a><figcaption>The ⋯ menu with the palettes and + for your own.</figcaption></figure><figure class="desk"><a href="2.5/dark.jpg"><img src="2.5/dark.jpg" width="1200" height="800" loading="lazy" alt="The same in dark."></a><figcaption>The same in dark.</figcaption></figure><figure class="phone"><a href="2.5/phone.jpg"><img src="2.5/phone.jpg" width="585" height="1266" loading="lazy" alt="On a phone."></a><figcaption>On a phone.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.4">
+  <div class="vh"><h2>2.4</h2><p class="quiet"><time datetime="2026-11-19">19 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.4">release notes</a></p></div>
+  <ul class="notes"><li>The terminal version is a numbered menu: type a number and press Enter.</li><li>Covers in the song list, and the covers of the songs saved last on the top card.</li></ul>
+  <div class="pics"><figure class="term"><a href="2.4/t-menu.png"><img src="2.4/t-menu.png" width="670" height="470" loading="lazy" alt="The numbered menu of the terminal version."></a><figcaption>The numbered menu of the terminal version.</figcaption></figure><figure class="term"><a href="2.4/t-songs.png"><img src="2.4/t-songs.png" width="670" height="632" loading="lazy" alt="Show songs: it asks which playlist."></a><figcaption>Show songs: it asks which playlist.</figcaption></figure><figure class="desk"><a href="2.4/home.jpg"><img src="2.4/home.jpg" width="1200" height="800" loading="lazy" alt="The newest covers on the top card."></a><figcaption>The newest covers on the top card.</figcaption></figure><figure class="desk"><a href="2.4/songs.jpg"><img src="2.4/songs.jpg" width="1200" height="800" loading="lazy" alt="Every song with its cover."></a><figcaption>Every song with its cover.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.3">
+  <div class="vh"><h2>2.3</h2><p class="quiet"><time datetime="2026-11-18">18 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.3">release notes</a></p></div>
+  <ul class="notes"><li>A much simpler terminal view: one line per playlist, no frames, six keys.</li><li>Song search tested on 381 songs: karaoke singers and drum covers are never picked.</li></ul>
+  <div class="pics"><figure class="term"><a href="2.3/t-home.png"><img src="2.3/t-home.png" width="1140" height="850" loading="lazy" alt="One line per playlist and six keys."></a><figcaption>One line per playlist and six keys.</figcaption></figure><figure class="term"><a href="2.3/t-songs.png"><img src="2.3/t-songs.png" width="1140" height="850" loading="lazy" alt="Songs with the title first and the artist greyed out."></a><figcaption>Songs with the title first and the artist greyed out.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.2">
+  <div class="vh"><h2>2.2</h2><p class="quiet"><time datetime="2026-11-18">18 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.2">release notes</a></p></div>
+  <ul class="notes"><li>The terminal version is 4 to 5 MB instead of 80 to 95 MB.</li><li>Softer colours, quieter key labels, finer progress bars, and the current view in the header.</li></ul>
+  <div class="pics"><figure class="term"><a href="2.2/t-home.png"><img src="2.2/t-home.png" width="1140" height="850" loading="lazy" alt="Softer colours in terminals that have them."></a><figcaption>Softer colours in terminals that have them.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.1">
+  <div class="vh"><h2>2.1</h2><p class="quiet"><time datetime="2026-11-17">17 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.1">release notes</a></p></div>
+  <ul class="notes"><li>A terminal version for every system: a full-screen view for the keyboard (add, sync, songs, settings, logs) and commands for scripts.</li><li>Better song search: the artist&#x27;s own studio version beats covers, karaoke, live and remix uploads.</li></ul>
+  <div class="pics"><figure class="term"><a href="2.1/t-home.png"><img src="2.1/t-home.png" width="1140" height="850" loading="lazy" alt="The terminal version: playlists, the newest logs, and the keys at the bottom."></a><figcaption>The terminal version: playlists, the newest logs, and the keys at the bottom.</figcaption></figure><figure class="term"><a href="2.1/t-songs.png"><img src="2.1/t-songs.png" width="1140" height="850" loading="lazy" alt="A playlist&#x27;s songs: the new ones, one that failed, the ones on disk."></a><figcaption>A playlist&#x27;s songs: the new ones, one that failed, the ones on disk.</figcaption></figure><figure class="term"><a href="2.1/t-settings.png"><img src="2.1/t-settings.png" width="1140" height="850" loading="lazy" alt="Its settings, in the same five tabs as the page."></a><figcaption>Its settings, in the same five tabs as the page.</figcaption></figure></div>
+</section>
+<section class="v" id="v2.0">
+  <div class="vh"><h2>2.0</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2.0">release notes</a></p></div>
+  <ul class="notes"><li>Written anew in Rust: about 3 MB of memory while it waits, instead of 14 MB.</li><li>Settings in five tabs. Under <em>Names</em> your own pattern only shows when you choose it.</li><li>The covers at the bottom are gone; a sync ends with a calm check mark.</li></ul>
+  <div class="pics"><figure class="desk"><a href="2.0/home.jpg"><img src="2.0/home.jpg" width="1200" height="800" loading="lazy" alt="A quieter page without the pile of covers."></a><figcaption>A quieter page without the pile of covers.</figcaption></figure><figure class="desk"><a href="2.0/settings.jpg"><img src="2.0/settings.jpg" width="1200" height="800" loading="lazy" alt="Settings in five tabs: Schedule, Downloads, Names, Folders, App."></a><figcaption>Settings in five tabs: Schedule, Downloads, Names, Folders, App.</figcaption></figure><figure class="desk"><a href="2.0/names.jpg"><img src="2.0/names.jpg" width="1200" height="800" loading="lazy" alt="Names: the ready-made choices, and *Own pattern* behind a button."></a><figcaption>Names: the ready-made choices, and <em>Own pattern</em> behind a button.</figcaption></figure><figure class="desk"><a href="2.0/sync.jpg"><img src="2.0/sync.jpg" width="1200" height="800" loading="lazy" alt="A sync now says which step it is at: step 3 of 3, downloading."></a><figcaption>A sync now says which step it is at: step 3 of 3, downloading.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.5">
+  <div class="vh"><h2>1.5</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v1.5">release notes</a></p></div>
+  <ul class="notes"><li>Much smaller files.</li><li>Square covers instead of discs in the pile, each album once.</li><li>Each playlist cover only once, on its card.</li></ul>
+  <div class="pics"><figure class="wide"><a href="1.5/pile.jpg"><img src="1.5/pile.jpg" width="1200" height="1150" loading="lazy" alt="Square covers piled at the bottom; the top card no longer repeats the playlist cover."></a><figcaption>Square covers piled at the bottom; the top card no longer repeats the playlist cover.</figcaption></figure><figure class="desk"><a href="1.5/folders.jpg"><img src="1.5/folders.jpg" width="1200" height="800" loading="lazy" alt="The folder list, with the playlist name and its folder told apart."></a><figcaption>The folder list, with the playlist name and its folder told apart.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.4">
+  <div class="vh"><h2>1.4</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v1.4">release notes</a></p></div>
+  <ul class="notes"><li>Saved songs pile up as discs with their covers at the bottom of the window, and new ones drop in.</li><li>Folders can be changed any time; the songs move along.</li><li>A home server version and lite versions.</li></ul>
+  <div class="pics"><figure class="wide"><a href="1.4/pile.jpg"><img src="1.4/pile.jpg" width="1200" height="1150" loading="lazy" alt="The pile of saved songs at the bottom of the window."></a><figcaption>The pile of saved songs at the bottom of the window.</figcaption></figure><figure class="desk"><a href="1.4/folders.jpg"><img src="1.4/folders.jpg" width="1200" height="800" loading="lazy" alt="Settings, Files: where each playlist is saved, with Change and Own folder."></a><figcaption>Settings, Files: where each playlist is saved, with Change and Own folder.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.3">
+  <div class="vh"><h2>1.3</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v1.3">release notes</a></p></div>
+  <ul class="notes"><li>macOS.</li><li><em>Logs</em> shows every step: which video was picked for a song, sizes, names, checks.</li><li>A sync shows its steps: reading the playlist, finding songs, downloading.</li><li>When adding a playlist: its own folder or not.</li><li>Tap the logo for a QR code.</li></ul>
+  <div class="pics"><figure class="desk"><a href="1.3/logs.jpg"><img src="1.3/logs.jpg" width="1200" height="800" loading="lazy" alt="Logs opened under the playlists."></a><figcaption>Logs opened under the playlists.</figcaption></figure><figure class="desk"><a href="1.3/steps.jpg"><img src="1.3/steps.jpg" width="1200" height="800" loading="lazy" alt="The step a sync is at: finding songs on YouTube, 12 of 79."></a><figcaption>The step a sync is at: finding songs on YouTube, 12 of 79.</figcaption></figure><figure class="desk"><a href="1.3/add.jpg"><img src="1.3/add.jpg" width="1200" height="800" loading="lazy" alt="Adding a playlist: the link, the folder, and Own folder."></a><figcaption>Adding a playlist: the link, the folder, and Own folder.</figcaption></figure><figure class="desk"><a href="1.3/about.jpg"><img src="1.3/about.jpg" width="1200" height="800" loading="lazy" alt="The logo opens a QR code to open mp3mkr on another device."></a><figcaption>The logo opens a QR code to open mp3mkr on another device.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.2">
+  <div class="vh"><h2>1.2</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v1.2">release notes</a></p></div>
+  <ul class="notes"><li>One Add playlist button at the top; the extra card is gone.</li><li>Ready-made file names: Song Name, Artist - Song Name, 07 Song Name and more.</li></ul>
+  <div class="pics"><figure class="desk"><a href="1.2/home.jpg"><img src="1.2/home.jpg" width="1200" height="800" loading="lazy" alt="Only the playlists below; adding is the button at the top."></a><figcaption>Only the playlists below; adding is the button at the top.</figcaption></figure><figure class="desk"><a href="1.2/names.jpg"><img src="1.2/names.jpg" width="1200" height="800" loading="lazy" alt="Settings, Files: the ready-made names above your own pattern."></a><figcaption>Settings, Files: the ready-made names above your own pattern.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.1">
+  <div class="vh"><h2>1.1</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v1.1">release notes</a></p></div>
+  <ul class="notes"><li>File names your way: a pattern like <code>ar - t</code> gives <code>Artist - Title.mp3</code>, with a preview as you type.</li><li>Downloads can be paused.</li><li>mp3mkr only runs while it has something to do.</li></ul>
+  <div class="pics"><figure class="desk"><a href="1.1/names.jpg"><img src="1.1/names.jpg" width="1200" height="800" loading="lazy" alt="Settings, Files: the pattern `ar - t` and its preview, with the codes to tap below."></a><figcaption>Settings, Files: the pattern <code>ar - t</code> and its preview, with the codes to tap below.</figcaption></figure><figure class="desk"><a href="1.1/pause.jpg"><img src="1.1/pause.jpg" width="1200" height="800" loading="lazy" alt="A sync with its new Pause button."></a><figcaption>A sync with its new Pause button.</figcaption></figure><figure class="desk"><a href="1.1/paused.jpg"><img src="1.1/paused.jpg" width="1200" height="800" loading="lazy" alt="Paused: the button turns into Resume."></a><figcaption>Paused: the button turns into Resume.</figcaption></figure></div>
+</section>
+<section class="v" id="v1.0">
+  <div class="vh"><h2>1.0</h2><p class="quiet"><time datetime="2026-11-11">11 November 2026</time>, <a href="https://github.com/fordpepper/mp3mkr/releases/tag/v2026.11.11">release notes</a></p></div>
+  <ul class="notes"><li>The first version: playlists from Apple Music, Spotify and YouTube Music as tagged MP3s in a folder, kept up to date. Linux, Windows and Android, with everything built in.</li></ul>
+  <div class="pics"><figure class="desk"><a href="1.0/home.jpg"><img src="1.0/home.jpg" width="1200" height="800" loading="lazy" alt="The first page: the playlist with changes waiting on top, all playlists as covers below."></a><figcaption>The first page: the playlist with changes waiting on top, all playlists as covers below.</figcaption></figure><figure class="desk"><a href="1.0/songs.jpg"><img src="1.0/songs.jpg" width="1200" height="800" loading="lazy" alt="A playlist opened at the side: songs waiting, one that failed, and the songs on disk."></a><figcaption>A playlist opened at the side: songs waiting, one that failed, and the songs on disk.</figcaption></figure><figure class="desk"><a href="1.0/sync.jpg"><img src="1.0/sync.jpg" width="1200" height="800" loading="lazy" alt="A sync: speed, time left, when it is done and 31 of 79 songs."></a><figcaption>A sync: speed, time left, when it is done and 31 of 79 songs.</figcaption></figure><figure class="desk"><a href="1.0/settings.jpg"><img src="1.0/settings.jpg" width="1200" height="800" loading="lazy" alt="Settings: check regularly, check daily, only on Wi-Fi, sync automatically."></a><figcaption>Settings: check regularly, check daily, only on Wi-Fi, sync automatically.</figcaption></figure><figure class="phone"><a href="1.0/phone.jpg"><img src="1.0/phone.jpg" width="585" height="1266" loading="lazy" alt="The same page on a phone."></a><figcaption>The same page on a phone.</figcaption></figure></div>
+</section>
+</div>
+</main>
+<footer><div class="wrap"><p><a href="../">mp3mkr</a> is free and open source, <a href="https://github.com/fordpepper/mp3mkr">on GitHub</a>.</p><p>Every version can still be downloaded from <a href="https://github.com/fordpepper/mp3mkr/releases">its release</a>.</p></div></footer>
+</body>
+</html>
