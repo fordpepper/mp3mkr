@@ -20,6 +20,9 @@
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$HOME/.local/opt/zig:$PATH"
+# the programs keep no paths of this computer (they show up in error messages)
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~"
+export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$HOME=~"
 REFRESH=; [ "$1" = "--refresh" ] && { REFRESH=1; shift; }
 TARGETS=${*:-linux macos windows android}
 export MP3MKR_VERSION=${MP3MKR_VERSION:-dev}

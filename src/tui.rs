@@ -99,7 +99,8 @@ struct Live {
     gen: u64,
 }
 
-static LIVE: LazyLock<Mutex<Live>> = LazyLock::new(|| Mutex::new(Live { alive: true, ..Default::default() }));
+/// What the terminal follows. Each window of the page follows its own.
+static LIVE: LazyLock<Arc<Mutex<Live>>> = LazyLock::new(|| Arc::new(Mutex::new(Live { alive: true, ..Default::default() })));
 const KEEP_LOGS: usize = 3000;
 
 fn live() -> std::sync::MutexGuard<'static, Live> {
@@ -107,7 +108,11 @@ fn live() -> std::sync::MutexGuard<'static, Live> {
 }
 
 fn dispatch(ev: &str, data: &str) {
-    let mut l = live();
+    dispatch_to(&LIVE, ev, data)
+}
+
+fn dispatch_to(live: &Mutex<Live>, ev: &str, data: &str) {
+    let mut l = live.lock().unwrap_or_else(|e| e.into_inner());
     match ev {
         "state" => {
             if let Ok(v) = serde_json::from_str(data) {
@@ -138,13 +143,13 @@ fn dispatch(ev: &str, data: &str) {
 }
 
 /// Reads server-sent events ("event: x\ndata: y\n\n") and hands them on.
-fn read_events(r: impl BufRead) {
+fn read_events(live: &Mutex<Live>, r: impl BufRead) {
     let (mut ev, mut data) = (String::new(), String::new());
     for line in r.lines() {
         let Ok(line) = line else { break };
         if line.is_empty() {
             if !ev.is_empty() {
-                dispatch(&ev, &data);
+                dispatch_to(live, &ev, &data);
             }
             ev.clear();
             data.clear();
@@ -166,7 +171,7 @@ fn start_feed(link: &Link) {
             dispatch("state", &crate::api::snapshot().to_string());
             std::thread::spawn(move || {
                 for m in rx {
-                    read_events(std::io::Cursor::new(m.as_slice()));
+                    read_events(&LIVE, std::io::Cursor::new(m.as_slice()));
                 }
             });
         }
@@ -177,7 +182,7 @@ fn start_feed(link: &Link) {
             }
             std::thread::spawn(move || {
                 if let Ok(r) = Link::agent(None).get(&url).call() {
-                    read_events(std::io::BufReader::new(r.into_reader()));
+                    read_events(&LIVE, std::io::BufReader::new(r.into_reader()));
                 }
                 let mut l = live();
                 l.alive = false;
@@ -360,7 +365,7 @@ fn help() -> i32 {
          {e} add LINK [FOLDER]     add a playlist (-flat: no folder of its own, -sync: sync it now)\n  \
          {e} sync [NAME…|all]      download what is new, remove what is gone\n  \
          {e} check [NAME…]         look for changes without downloading\n  \
-         {e} songs NAME            the songs of a playlist: [x] downloaded, [ ] not, [-] taken off YouTube\n  \
+         {e} songs NAME            the songs of a playlist: [x] downloaded, [ ] not, [-] taken off YouTube,\n                            [=] an upload taken off whose song the playlist has twice\n  \
          {e} preview LINK          show which YouTube version each song would get\n  \
          {e} remove NAME [-delete] stop syncing it (-delete: also delete its songs)\n  \
          {e} logs [-f]             what happened (-f: keep following)\n  \
@@ -681,7 +686,7 @@ fn cmd_add(link: &Link, a: &[String]) -> i32 {
         eprintln!("usage: {} add LINK [FOLDER] [-flat] [-sync]", exe_name());
         return 2;
     }
-    let root = pos.get(1).map(|f| untilde(f)).unwrap_or_else(default_root);
+    let root = pos.get(1).map(|f| untilde(f)).unwrap_or_else(|| default_root(&live().snap));
     let st = Sty::stdout();
     outln!("Reading the playlist…");
     let p = match add_playlist(link, &pos[0], &root, flat) {
@@ -843,6 +848,7 @@ fn cmd_songs(link: &Link, a: &[String]) -> i32 {
     }
     for (i, s) in song_list(&v).iter().enumerate() {
         let (mark, end) = match (s.file.is_empty(), s.why.is_empty()) {
+            _ if s.twin => ("[=]".into(), st.d(&s.why)),
             (false, _) => (st.c(GREEN, "[x]"), st.d(&crate::sync::mmss(s.dur))),
             (_, true) => ("[ ]".into(), String::new()),
             _ => (st.c(RED, if s.lost { "[-]" } else { "[!]" }), st.c(RED, &s.why)),
@@ -1081,8 +1087,7 @@ fn add_playlist(link: &Link, url: &str, root: &str, flat: bool) -> Result<Playli
     Ok(p)
 }
 
-fn default_root() -> String {
-    let snap = live().snap.clone();
+fn default_root(snap: &Value) -> String {
     let r = sources::s(&snap["lastRoot"]);
     if r.is_empty() {
         sources::s(&snap["defaultRoot"])
@@ -1099,6 +1104,8 @@ enum Page {
     Main,
     /// one playlist and its songs, by id
     List(String),
+    /// every song of every playlist
+    All,
     Settings,
 }
 
@@ -1116,6 +1123,24 @@ enum Focus {
 
 /// Something to run: its name, and what it does.
 type Act = (&'static str, &'static str);
+
+/// What a click on a place of the screen does.
+#[derive(Clone, PartialEq, Debug)]
+enum Hit {
+    /// chooses the row; a playlist opens
+    Row(Focus),
+    /// runs one of the things in the row of things to run
+    Act(usize),
+    /// picks one of a setting's choices
+    Choice(Focus, usize),
+    /// the choices that do not fit: the one before or after
+    Prev(Focus),
+    Next(Focus),
+    /// chooses a song of those shown
+    Song(usize),
+    /// like Esc
+    Back,
+}
 
 enum Kind {
     Link,
@@ -1138,6 +1163,9 @@ struct Row {
 }
 
 /// A song on a playlist's page. `why`: the reason it failed. `lost`: taken off YouTube.
+/// `twin`: its upload was taken off, but the playlist has the song as another upload.
+/// `list`: the playlist, on the page of every song.
+#[derive(Default)]
 struct Song {
     title: String,
     artist: String,
@@ -1145,6 +1173,8 @@ struct Song {
     file: String,
     why: String,
     lost: bool,
+    twin: bool,
+    list: String,
 }
 
 /// The column the choices start in.
@@ -1199,8 +1229,34 @@ fn setting_rows(s: &Settings, server: bool) -> Vec<Row> {
     v
 }
 
+/// The page's own colours (the terminal has its own): id and name.
+const PALETTES: [(&str, &str); 14] = [
+    ("terminal", "terminal"),
+    ("light", "light"),
+    ("archlinux", "arch"),
+    ("covers", "covers"),
+    ("ocean", "ocean"),
+    ("violet", "violet"),
+    ("forest", "forest"),
+    ("sunset", "sunset"),
+    ("rose", "rose"),
+    ("gold", "gold"),
+    ("berry", "berry"),
+    ("mint", "mint"),
+    ("cherry", "cherry"),
+    ("graphite", "graphite"),
+];
+
 struct Screen {
     link: Link,
+    /// what it follows: the terminal's, or its own for a window of the page
+    live: Arc<Mutex<Live>>,
+    /// shown in the page, not in a terminal
+    web: bool,
+    /// what is where on the screen drawn last, by line: from, to (columns) and what it does
+    hits: std::cell::RefCell<Vec<Vec<(usize, usize, Hit)>>>,
+    /// the lines of the screen drawn last that take text
+    fields: std::cell::RefCell<Vec<usize>>,
     page: Page,
     ps: Vec<Playlist>,
     set: Settings,
@@ -1239,22 +1295,34 @@ struct Screen {
 
 impl Screen {
     fn new(link: Link) -> Screen {
+        Screen::with(link, LIVE.clone(), false)
+    }
+
+    fn with(link: Link, live: Arc<Mutex<Live>>, web: bool) -> Screen {
+        let (toast, root) = {
+            let l = live.lock().unwrap_or_else(|e| e.into_inner());
+            (l.toast.as_ref().map(|t| t.1), default_root(&l.snap))
+        };
         Screen {
             link,
+            live,
+            web,
+            hits: Default::default(),
+            fields: Default::default(),
             page: Page::Main,
             ps: Vec::new(),
             set: Settings::default(),
             server: false,
             paused: false,
             input: String::new(),
-            path: tilde(&default_root()),
+            path: tilde(&root),
             flat: false,
             focus: Focus::Link,
             act: 0,
             edit: None,
             typed: String::new(),
             said: (String::new(), DIM),
-            toast: live().toast.as_ref().map(|t| t.1),
+            toast,
             confirm: None,
             adding: None,
             syncing: false,
@@ -1267,6 +1335,10 @@ impl Screen {
             pasting: false,
             quit: false,
         }
+    }
+
+    fn lv(&self) -> std::sync::MutexGuard<'_, Live> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn say(&mut self, s: &str, col: &'static str) {
@@ -1293,7 +1365,33 @@ impl Screen {
     fn rows(&self) -> Vec<Row> {
         let acts = |v| gap(Row { focus: Focus::Acts, label: "", hint: String::new(), kind: Kind::Acts(v), gap: false });
         match &self.page {
-            Page::Settings => setting_rows(&self.set, self.server),
+            Page::Settings => {
+                let mut v = setting_rows(&self.set, self.server);
+                if self.lv().snap["os"] == "android" {
+                    v.retain(|r| r.focus != Focus::Set("startAtLogin"));
+                }
+                if self.web {
+                    let mut pals: Vec<(String, Value)> = PALETTES.iter().map(|p| (p.1.to_string(), json!(p.0))).collect();
+                    if self.set.palettes.iter().any(|p| p.id == "own") {
+                        pals.push(("own".into(), json!("own")));
+                    }
+                    // what an older version chose, or nothing: the terminal's colours
+                    let now = if pals.iter().any(|p| p.1 == json!(self.set.palette)) { self.set.palette.as_str() } else { "terminal" };
+                    v.push(gap(pick_row("palette", "colours", "the colours of this page", &pals.iter().map(|(a, b)| (a.as_str(), b.clone())).collect::<Vec<_>>(), json!(now))));
+                    v.push(text_row("ownColours", "own colours", "two colours like #1793d1 #e5a50a: the chosen and the new", ""));
+                }
+                let quit = if self.server { ("quit", "stops the server, nobody can use mp3mkr until it is started again") } else { ("quit", "stops mp3mkr") };
+                v.push(acts(vec![quit]));
+                v
+            }
+            Page::All => {
+                let (show, cur) = self.show_choices();
+                vec![
+                    Row { focus: Focus::Set("show"), label: "songs", hint: String::new(), kind: Kind::Pick(show, cur), gap: false },
+                    text_row("find", "search", "words from the title, the artist or the playlist", ""),
+                    gap(Row { focus: Focus::Songs, label: "", hint: String::new(), kind: Kind::Songs, gap: false }),
+                ]
+            }
             Page::Main => {
                 let mut v = vec![Row { focus: Focus::Link, label: "", hint: String::new(), kind: Kind::Link, gap: false }];
                 for (i, p) in self.ps.iter().enumerate() {
@@ -1303,6 +1401,7 @@ impl Screen {
                 if !self.ps.is_empty() {
                     a.push(if self.syncing { self.pause_word() } else { ("sync all", "downloads what is new in every playlist") });
                     a.push(("check downloads", "looks which songs are there and which are not"));
+                    a.push(("songs", "every song of every playlist"));
                 }
                 a.push(("settings", "when to check, quality, file names"));
                 v.push(acts(a));
@@ -1319,21 +1418,31 @@ impl Screen {
                 if self.old_sound > 0 {
                     a.push(("redo", "downloads songs from older versions again, for the better sound"));
                 }
-                a.extend([("open", "opens the folder"), ("remove", "stops syncing it, its songs stay"), ("delete", "stops syncing it and deletes its songs")]);
-                let here = self.songs.iter().filter(|s| !s.file.is_empty()).count();
-                let n = self.songs.len();
-                let show = [(format!("all {n}"), json!("all")), (format!("downloaded {here}"), json!("here")), (format!("not downloaded {}", n - here), json!("missing"))];
-                let cur = show.iter().position(|o| o.1 == json!(self.show));
+                // a page on another device cannot show the folder
+                if !self.web || (!self.server && self.lv().snap["os"] != "android") {
+                    a.push(("open", "opens the folder"));
+                }
+                a.extend([("remove", "stops syncing it, its songs stay"), ("delete", "stops syncing it and deletes its songs")]);
+                let (show, cur) = self.show_choices();
                 vec![
                     acts(a),
                     gap(text_row("folder", "folder", "enter moves its songs there", "")),
                     yes_no("ownFolder", "own folder", "a folder with its name inside that one", "yes", "no", p.dir == "."),
-                    gap(Row { focus: Focus::Set("show"), label: "songs", hint: String::new(), kind: Kind::Pick(show.to_vec(), cur), gap: false }),
+                    gap(Row { focus: Focus::Set("show"), label: "songs", hint: String::new(), kind: Kind::Pick(show, cur), gap: false }),
                     text_row("find", "search", "words from the title or the artist", ""),
                     gap(Row { focus: Focus::Songs, label: "", hint: String::new(), kind: Kind::Songs, gap: false }),
                 ]
             }
         }
+    }
+
+    /// Which songs are shown: all, the downloaded ones, or the others; and how many.
+    fn show_choices(&self) -> (Vec<(String, Value)>, Option<usize>) {
+        let here = self.songs.iter().filter(|s| !s.file.is_empty()).count();
+        let n = self.songs.len();
+        let show = vec![(format!("all {n}"), json!("all")), (format!("downloaded {here}"), json!("here")), (format!("not downloaded {}", n - here), json!("missing"))];
+        let cur = show.iter().position(|o| o.1 == json!(self.show));
+        (show, cur)
     }
 
     fn row(&self) -> Option<Row> {
@@ -1349,7 +1458,7 @@ impl Screen {
             .enumerate()
             .filter(|(_, s)| self.show == "all" || (self.show == "here") != s.file.is_empty())
             .filter(|(_, s)| {
-                let t = format!("{} {}", s.title, s.artist).to_lowercase();
+                let t = format!("{} {} {}", s.title, s.artist, s.list).to_lowercase();
                 words.iter().all(|w| t.contains(w))
             })
             .collect()
@@ -1379,6 +1488,9 @@ impl Screen {
             Page::List(id) => Focus::List(id.clone()),
             _ => Focus::Acts,
         };
+        if self.page == Page::Settings && page == Page::Main {
+            self.act = 0;
+        }
         self.page = page;
         self.songs.clear();
         self.songs_for.clear();
@@ -1394,7 +1506,7 @@ impl Screen {
     fn post(&mut self, path: &str, body: Value) -> Option<Value> {
         let r = self.link.post(path, body);
         if let Ok(s) = self.link.state() {
-            live().snap = s;
+            self.lv().snap = s;
         }
         self.update();
         match r {
@@ -1409,7 +1521,7 @@ impl Screen {
     /// Takes over the newest state.
     fn update(&mut self) {
         let (snap, toast) = {
-            let l = live();
+            let l = self.lv();
             (l.snap.clone(), l.toast.clone())
         };
         self.ps = snap_playlists(&snap);
@@ -1461,15 +1573,22 @@ impl Screen {
         self.syncing = syncing;
     }
 
-    /// Reads the open playlist's songs again when something about them changed.
+    /// Reads the songs shown again when something about them changed.
     fn load_songs(&mut self) {
-        let Some(p) = self.open() else { return };
-        let done = if p.phase == "Downloading" { p.done } else { 0 };
-        let key = format!("{} {} {} {} {} {} {} {done}", live().snap["lost"], p.id, p.state, p.synced, p.added, p.removed, p.failed.as_ref().map_or(0, |f| f.len()));
+        let key = |p: &Playlist| {
+            let done = if p.phase == "Downloading" { p.done } else { 0 };
+            format!("{} {} {} {} {} {} {done}", p.id, p.state, p.synced, p.added, p.removed, p.failed.as_ref().map_or(0, |f| f.len()))
+        };
+        let (id, key) = match (&self.page, self.open()) {
+            (Page::List(_), Some(p)) => (p.id.clone(), key(p)),
+            (Page::All, _) => (String::new(), self.ps.iter().map(key).collect::<Vec<_>>().join(",")),
+            _ => return,
+        };
+        let key = format!("{} {key}", self.lv().snap["lost"]);
         if key == self.songs_for {
             return;
         }
-        let Ok(v) = self.link.post("/api/tracks", json!({"id": p.id})) else { return };
+        let Ok(v) = self.link.post("/api/tracks", json!({"id": id})) else { return };
         self.songs_for = key;
         self.old_sound = sources::n(&v["oldSound"]);
         self.songs = song_list(&v);
@@ -1484,6 +1603,14 @@ impl Screen {
         if self.adding.is_some() {
             return ("reading the playlist".into(), DIM);
         }
+        // the helper programs, while they are being set up
+        let tools = self.lv().snap["tools"].clone();
+        if !sources::s(&tools["error"]).is_empty() {
+            return (sources::s(&tools["error"]).to_lowercase(), RED);
+        }
+        if tools["ready"] == false && !sources::s(&tools["status"]).is_empty() {
+            return (sources::s(&tools["status"]).to_lowercase(), DIM);
+        }
         let row = self.row();
         // things to run say what they do, also while something is going on
         if let Some(Row { kind: Kind::Acts(a), .. }) = &row {
@@ -1492,10 +1619,12 @@ impl Screen {
             }
         }
         if let (Focus::Songs, Some((_, s))) = (&self.focus, self.shown().get(self.at)) {
+            let list = if s.list.is_empty() { String::new() } else { format!("{} · ", s.list) };
             return match (s.why.is_empty(), s.file.is_empty()) {
+                _ if s.twin => (s.why.to_lowercase(), DIM),
                 (false, _) => (s.why.to_lowercase(), RED),
-                (_, true) => ("not downloaded yet".into(), DIM),
-                _ => (s.file.clone(), DIM),
+                (_, true) => (format!("{list}not downloaded yet"), DIM),
+                _ => (format!("{list}{}", s.file), DIM),
             };
         }
         let going = |p: &&Playlist| p.state == "syncing" && (self.page == Page::Main || self.open().map(|o| o.id == p.id).unwrap_or(false));
@@ -1535,6 +1664,9 @@ impl Screen {
             _ => "↑ ↓ moves",
         };
         let end = if self.page == Page::Main { "ctrl-c quits" } else { "esc goes back" };
+        if self.web && self.page == Page::Main && self.server {
+            return format!("{what} · tab moves");
+        }
         format!("{what} · tab moves · {end}")
     }
 
@@ -1549,11 +1681,13 @@ impl Screen {
             "folder" => self.open().map(|p| tilde(&p.root)).unwrap_or_default(),
             "path" => self.path.clone(),
             "find" => self.find.clone(),
+            "ownColours" => self.set.palettes.iter().find(|p| p.id == "own").map(|p| format!("{} {}", p.a, p.b)).unwrap_or_default(),
             _ => String::new(),
         }
     }
 
     /// The whole screen as text with its colours, for a window of this size.
+    /// Remembers what is where, for clicks.
     fn draw(&self, cols: usize, rows: usize) -> String {
         let c = |code: &str, s: &str| format!("\x1b[{code}m{s}\x1b[0m");
         let center = |s: &str, code: &str| {
@@ -1564,6 +1698,7 @@ impl Screen {
         let left = cols.saturating_sub(w) / 2;
         let ind = " ".repeat(left);
         let choose = |s: &str, on: bool| c(if on { REV } else { DIM }, &format!(" {s} "));
+        let whole = |h: Hit| vec![(0, usize::MAX, h)];
         let mut lines = match (&self.page, self.open()) {
             (Page::List(_), Some(p)) => {
                 let here = self.songs.iter().filter(|s| !s.file.is_empty()).count();
@@ -1571,18 +1706,36 @@ impl Screen {
                 let s = if p.error.is_empty() { s.split_once(' ').map_or(String::new(), |x| x.1.to_lowercase()) } else { p.error.clone() };
                 vec![center(&p.name, BOLD), center(&format!("{here} of {} downloaded · {s} · checked {}", self.songs.len(), ago(p)), if col == RED { RED } else { DIM })]
             }
+            (Page::All, _) => {
+                let here = self.songs.iter().filter(|s| !s.file.is_empty()).count();
+                let n = self.ps.len();
+                vec![center("all songs", BOLD), center(&format!("{here} of {} downloaded · {n} playlist{}", self.songs.len(), if n == 1 { "" } else { "s" }), DIM)]
+            }
             (Page::Settings, _) => vec![center("settings", BOLD), String::new()],
             _ => vec![center("mp3mkr", BOLD), String::new()],
         };
+        // per line: what a click does there, and whether it takes text
+        let mut marks: Vec<Vec<(usize, usize, Hit)>> = vec![Vec::new(); lines.len()];
+        let mut texts: Vec<bool> = vec![false; lines.len()];
         let mut cursor = None; // line and column
         let mut now = 0; // the line of the chosen row
         for r in self.rows() {
             let on = r.focus == self.focus;
             if r.gap {
                 lines.push(String::new());
+                marks.push(Vec::new());
+                texts.push(false);
             }
             if on {
                 now = lines.len();
+            }
+            macro_rules! put {
+                ($line:expr, $m:expr, $text:expr $(,)?) => {{
+                    let (l, m, t) = ($line, $m, $text);
+                    lines.push(l);
+                    marks.push(m);
+                    texts.push(t);
+                }};
             }
             let label = c(if on { BOLD } else { DIM }, &format!("{:<LABEL$}", r.label));
             match r.kind {
@@ -1591,12 +1744,12 @@ impl Screen {
                     let text = tail(&self.input, inner - 1);
                     let shown = if text.is_empty() { fit("paste a playlist link", inner) } else { text.clone() };
                     let pad = " ".repeat(inner - width(&shown));
-                    lines.push(format!("{ind}╭{}╮", "─".repeat(w - 2)));
+                    put!(format!("{ind}╭{}╮", "─".repeat(w - 2)), whole(Hit::Row(Focus::Link)), true);
                     if on {
                         cursor = Some((lines.len(), left + 3 + width(&text)));
                     }
-                    lines.push(format!("{ind}│ {}{pad} │", if text.is_empty() { c(DIM, &shown) } else { shown }));
-                    lines.push(format!("{ind}╰{}╯", "─".repeat(w - 2)));
+                    put!(format!("{ind}│ {}{pad} │", if text.is_empty() { c(DIM, &shown) } else { shown }), whole(Hit::Row(Focus::Link)), true);
+                    put!(format!("{ind}╰{}╯", "─".repeat(w - 2)), whole(Hit::Row(Focus::Link)), true);
                 }
                 Kind::List(p) => {
                     let nw = (w / 2 - 2).min(28);
@@ -1605,42 +1758,70 @@ impl Screen {
                     let (s, col) = status(&p, "…");
                     let s = s.split_once(' ').map(|x| x.1.to_lowercase()).unwrap_or(s);
                     let count = if p.total > 0 { songs_word(p.total) } else { String::new() };
-                    lines.push(format!(
-                        "{ind} {}{pad} {} {}",
-                        c(if on { REV } else { "" }, &format!(" {name} ")),
-                        c(DIM, &format!("{count:<10}")),
-                        c(if col == RED { RED } else { DIM }, &fit(&s, (w + 1).saturating_sub(nw + 15)))
-                    ));
+                    put!(
+                        format!(
+                            "{ind} {}{pad} {} {}",
+                            c(if on { REV } else { "" }, &format!(" {name} ")),
+                            c(DIM, &format!("{count:<10}")),
+                            c(if col == RED { RED } else { DIM }, &fit(&s, (w + 1).saturating_sub(nw + 15)))
+                        ),
+                        whole(Hit::Row(r.focus.clone())),
+                        false,
+                    );
                 }
                 Kind::Acts(a) => {
-                    let mut line = format!("{ind} ");
-                    let mut x = left + 1;
+                    // a row that does not fit goes on in the next line
+                    let (mut line, mut x, mut m) = (format!("{ind} "), left + 1, Vec::new());
                     for (i, (name, _)) in a.iter().enumerate() {
-                        if x + name.len() + 2 > cols {
-                            break;
+                        let n = width(name);
+                        if x + n + 2 > cols && x > left + 1 {
+                            put!(std::mem::replace(&mut line, format!("{ind} ")), std::mem::take(&mut m), false);
+                            x = left + 1;
                         }
                         line += &choose(name, on && i == self.act);
                         line.push(' ');
-                        x += name.len() + 3;
+                        m.push((x, x + n + 2, Hit::Act(i)));
+                        x += n + 3;
                     }
-                    lines.push(line);
+                    put!(line, m, false);
                 }
                 Kind::Pick(opts, cur) => {
+                    let x0 = left + 2 + LABEL;
+                    // numbers stand closer together, so all of them fit
+                    let sp = if opts.len() < 6 { 1 } else { 0 };
+                    let cell = |j: usize| width(&opts[j].0) + 2 + sp;
+                    let all_fit = x0 + (0..opts.len()).map(cell).sum::<usize>() <= cols;
+                    // when they do not all fit, the chosen one is shown, with ‹ and ›
+                    let mut from = 0;
+                    if !all_fit {
+                        let at = cur.unwrap_or(0);
+                        while from < at && x0 + 4 + (from..=at).map(cell).sum::<usize>() > cols {
+                            from += 1;
+                        }
+                    }
                     let mut line = format!("{ind}  {label}");
-                    let mut x = left + 2 + LABEL;
-                    for (j, (name, _)) in opts.iter().enumerate() {
-                        if x + name.len() + 2 > cols {
+                    let mut m = vec![(0, x0, Hit::Row(r.focus.clone()))];
+                    let mut x = x0;
+                    if from > 0 {
+                        line += &c(DIM, "‹ ");
+                        m.push((x, x + 2, Hit::Prev(r.focus.clone())));
+                        x += 2;
+                    }
+                    for (j, (name, _)) in opts.iter().enumerate().skip(from) {
+                        let room = if all_fit || j + 1 == opts.len() { 0 } else { 2 };
+                        if x + cell(j) - sp + room > cols && j > from {
+                            line += &c(DIM, "›");
+                            m.push((x, x + 2, Hit::Next(r.focus.clone())));
                             break;
                         }
                         line += &choose(name, Some(j) == cur);
-                        x += name.len() + 2;
-                        // numbers stand closer together, so all of them fit
-                        if opts.len() < 6 {
+                        m.push((x, x + cell(j) - sp, Hit::Choice(r.focus.clone(), j)));
+                        x += cell(j);
+                        if sp > 0 {
                             line.push(' ');
-                            x += 1;
                         }
                     }
-                    lines.push(line);
+                    put!(line, m, false);
                 }
                 Kind::Text(unit) => {
                     let Focus::Set(key) = r.focus else { continue };
@@ -1653,7 +1834,7 @@ impl Screen {
                         cursor = Some((lines.len(), left + LABEL + 4 + width(&text)));
                     }
                     let unit = if text.parse::<i64>().is_ok() { unit } else { "" };
-                    lines.push(format!("{ind}  {label} {text} {}", c(DIM, unit)));
+                    put!(format!("{ind}  {label} {text} {}", c(DIM, unit)), whole(Hit::Row(r.focus.clone())), true);
                 }
                 Kind::Songs => {
                     let all = self.shown();
@@ -1662,7 +1843,7 @@ impl Screen {
                     let tw = (w - 18) * 3 / 5;
                     let aw = w - 18 - tw;
                     if all.is_empty() {
-                        lines.push(format!("{ind}  {}", c(DIM, if self.songs.is_empty() { "no songs yet" } else { "no such songs" })));
+                        put!(format!("{ind}  {}", c(DIM, if self.songs.is_empty() { "no songs yet" } else { "no such songs" })), Vec::new(), false);
                     }
                     for (k, (i, s)) in all.iter().enumerate().skip(from).take(room) {
                         let cell = |t: &str, w: usize| {
@@ -1670,19 +1851,33 @@ impl Screen {
                             let pad = " ".repeat(w - width(&t));
                             t + &pad
                         };
-                        let mark = if !s.file.is_empty() { "[x]" } else if s.lost { "[-]" } else if s.why.is_empty() { "[ ]" } else { "[!]" };
+                        let mark = if s.twin {
+                            "[=]"
+                        } else if !s.file.is_empty() {
+                            "[x]"
+                        } else if s.lost {
+                            "[-]"
+                        } else if s.why.is_empty() {
+                            "[ ]"
+                        } else {
+                            "[!]"
+                        };
                         if on && k == self.at {
                             now = lines.len();
                         }
                         let time = if s.dur > 0 { crate::sync::mmss(s.dur) } else { String::new() };
-                        lines.push(format!(
-                            "{ind}{} {} {} {} {}",
-                            c(DIM, &format!("{:>4}", i + 1)),
-                            c(if s.why.is_empty() { "" } else { RED }, mark),
-                            c(if on && k == self.at { REV } else if s.file.is_empty() { DIM } else { "" }, &cell(&s.title, tw)),
-                            c(DIM, &cell(&s.artist, aw)),
-                            c(DIM, &format!("{time:>5}"))
-                        ));
+                        put!(
+                            format!(
+                                "{ind}{} {} {} {} {}",
+                                c(DIM, &format!("{:>4}", i + 1)),
+                                c(if s.why.is_empty() || s.twin { "" } else { RED }, mark),
+                                c(if on && k == self.at { REV } else if s.file.is_empty() { DIM } else { "" }, &cell(&s.title, tw)),
+                                c(DIM, &cell(&s.artist, aw)),
+                                c(DIM, &format!("{time:>5}"))
+                            ),
+                            whole(Hit::Song(k)),
+                            false,
+                        );
                     }
                 }
             }
@@ -1690,11 +1885,27 @@ impl Screen {
 
         let (s, col) = self.status();
         let foot = [String::new(), center(&s, col), String::new(), center(&self.help(), DIM)];
+        let back = if self.page == Page::Main { Vec::new() } else { whole(Hit::Back) };
+        let foot_marks = [Vec::new(), Vec::new(), Vec::new(), back];
         // a page that is too long moves with the chosen row; the last lines stay
         let room = rows.saturating_sub(foot.len());
         let skip = (now + 1).saturating_sub(room / 2).min(lines.len().saturating_sub(room));
         let shown: Vec<&String> = lines.iter().skip(skip).take(room).chain(&foot).collect();
         let top = rows.saturating_sub(shown.len()) / 2;
+        let mut hits = vec![Vec::new(); rows];
+        let mut fields = Vec::new();
+        for (k, m) in marks.iter().skip(skip).take(room).chain(&foot_marks).enumerate() {
+            if let Some(h) = hits.get_mut(top + k) {
+                *h = m.clone();
+            }
+        }
+        for (k, t) in texts.iter().skip(skip).take(room).enumerate() {
+            if *t {
+                fields.push(top + k);
+            }
+        }
+        *self.hits.borrow_mut() = hits;
+        *self.fields.borrow_mut() = fields;
         let mut out = String::from("\x1b[?25l");
         for y in 0..rows {
             let line = y.checked_sub(top).and_then(|i| shown.get(i)).map(|s| s.as_str()).unwrap_or("");
@@ -1706,6 +1917,82 @@ impl Screen {
         out
     }
 
+    /// A click (or a tap) on a line and column of the screen drawn last, from 0.
+    fn click(&mut self, y: usize, x: usize) {
+        let hit = self.hits.borrow().get(y).and_then(|m| m.iter().find(|(a, b, _)| (*a..*b).contains(&x)).map(|h| h.2.clone()));
+        let Some(hit) = hit else { return };
+        self.said.0.clear();
+        let confirmed = self.confirm.take();
+        match hit {
+            Hit::Row(f) => {
+                if self.focus != f {
+                    self.go_to(f.clone());
+                }
+                if matches!(f, Focus::List(_)) {
+                    self.enter(None);
+                }
+            }
+            Hit::Act(i) => {
+                if self.focus != Focus::Acts {
+                    self.go_to(Focus::Acts);
+                }
+                self.act = i;
+                self.enter(confirmed);
+            }
+            Hit::Choice(f, j) => {
+                if self.focus != f {
+                    self.go_to(f);
+                }
+                self.set_choice(j);
+            }
+            Hit::Prev(f) | Hit::Next(f) if self.focus != f => {
+                self.go_to(f);
+                self.click(y, x);
+            }
+            Hit::Prev(_) => self.step(-1),
+            Hit::Next(_) => self.step(1),
+            Hit::Song(k) => {
+                if self.focus != Focus::Songs {
+                    self.go_to(Focus::Songs);
+                }
+                self.at = k;
+            }
+            Hit::Back => self.back(),
+        }
+    }
+
+    /// The mouse wheel or a swipe: through the songs, or from row to row.
+    fn scroll(&mut self, by: isize) {
+        self.said.0.clear();
+        let n = self.shown().len() as isize;
+        if n > 0 && self.rows().iter().any(|r| r.focus == Focus::Songs) {
+            if self.focus != Focus::Songs {
+                self.go_to(Focus::Songs);
+            }
+            self.at = (self.at as isize + by).clamp(0, n - 1) as usize;
+        } else if by != 0 {
+            self.go(by.signum());
+        }
+    }
+
+    /// Esc: forgets what was typed, goes back, or ends.
+    fn back(&mut self) {
+        if self.edit.take().is_some() {
+            // back to what was saved
+        } else if self.page != Page::Main {
+            self.turn_to(Page::Main);
+        } else if !self.input.is_empty() {
+            self.input.clear();
+        } else if !self.web {
+            self.quit = true;
+        }
+    }
+
+    /// Whether the chosen row takes text.
+    fn typing(&self) -> bool {
+        matches!(self.row().map(|r| r.kind), Some(Kind::Link) | Some(Kind::Text(_)))
+    }
+
     /// The text the keyboard edits right now, if any.
     fn field(&mut self) -> Option<&mut String> {
         match self.focus {
@@ -1715,7 +2002,7 @@ impl Screen {
                 self.at = 0;
                 Some(&mut self.find)
             }
-            Focus::Set(key @ ("everyMin" | "dailyAt" | "pattern" | "folder")) => {
+            Focus::Set(key @ ("everyMin" | "dailyAt" | "pattern" | "folder" | "ownColours")) => {
                 let saved = self.saved(key);
                 let e = self.edit.get_or_insert(saved);
                 if e == "off" {
@@ -1752,15 +2039,51 @@ impl Screen {
             "pattern" => {
                 self.post("/api/settings", json!({"naming": t}));
             }
-            "folder" => self.move_to(&t, None),
+            "folder" => match self.folder(&t) {
+                Ok(_) => self.move_to(&t, None),
+                Err(e) => {
+                    self.say(e, RED);
+                    self.edit = Some(t); // stays, to be put right
+                }
+            },
+            "ownColours" => {
+                let hex = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+                let c: Vec<String> = t.split([' ', ',']).filter(|c| !c.is_empty()).map(|c| if c.starts_with('#') { c.to_lowercase() } else { format!("#{}", c.to_lowercase()) }).collect();
+                let mut list: Vec<Palette> = self.set.palettes.iter().filter(|p| p.id != "own").cloned().collect();
+                if off {
+                    let pal = if self.set.palette == "own" { "terminal" } else { self.set.palette.as_str() };
+                    self.post("/api/settings", json!({"palettes": list, "palette": pal}));
+                } else if c.len() == 2 && c.iter().all(|c| hex(c)) {
+                    list.push(Palette { id: "own".into(), name: "own".into(), a: c[0].clone(), b: c[1].clone() });
+                    self.post("/api/settings", json!({"palettes": list, "palette": "own"}));
+                } else {
+                    self.say("type two colours, like #1793d1 #e5a50a", RED);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// A typed folder as a whole path. On the page a part of a path would be taken
+    /// from where mp3mkr was started, which nobody there can see.
+    fn folder(&self, typed: &str) -> Result<String, &'static str> {
+        let t = untilde(typed);
+        if t.is_empty() {
+            return Err("type a folder first");
+        }
+        if self.web && !Path::new(&t).is_absolute() {
+            return Err("type the whole path, like ~/Music");
+        }
+        Ok(abs(Path::new(&t)).to_string_lossy().into_owned())
     }
 
     /// Moves the open playlist to another folder, or in or out of a folder of its own.
     fn move_to(&mut self, root: &str, flat: Option<bool>) {
         let Some(p) = self.open().cloned() else { return };
-        let root = abs(Path::new(&untilde(root))).to_string_lossy().into_owned();
+        let root = match self.folder(root) {
+            Ok(r) => r,
+            Err(e) => return self.say(e, RED),
+        };
         self.post("/api/move", json!({"id": p.id, "root": root, "flat": flat.unwrap_or(p.dir == ".")}));
     }
 
@@ -1848,11 +2171,11 @@ impl Screen {
                 let url = self.input.trim().to_string();
                 if sources::detect_service(&url).is_empty() {
                     self.say("that is not an apple music, spotify or youtube music playlist", RED);
-                } else if self.path.trim().is_empty() {
+                } else if let Err(e) = self.folder(&self.path) {
                     self.go_to(Focus::Set("path"));
-                    self.say("type a folder first", RED);
+                    self.say(e, RED);
                 } else {
-                    let root = abs(Path::new(&untilde(&self.path))).to_string_lossy().into_owned();
+                    let root = self.folder(&self.path).unwrap_or_default();
                     if let Some(v) = self.post("/api/add", json!({"url": url, "root": root, "flat": self.flat})) {
                         self.adding = Some(sources::s(&v["id"]));
                     }
@@ -1866,6 +2189,12 @@ impl Screen {
         let id = self.open().map(|p| p.id.clone()).unwrap_or_default();
         match what {
             "settings" => self.turn_to(Page::Settings),
+            "songs" => self.turn_to(Page::All),
+            "quit" if self.web && !confirmed => {
+                self.confirm = Some(what);
+                self.say(if self.server { "press enter again to stop the server" } else { "press enter again to quit" }, RED);
+            }
+            "quit" => self.quit = true,
             "pause" | "resume" => {
                 self.post("/api/pause", json!({"pause": what == "pause"}));
             }
@@ -1932,21 +2261,12 @@ impl Screen {
                     i += n + 3;
                     continue;
                 }
-                0x1b if i + 1 == b.len() => {
-                    if self.edit.take().is_some() {
-                        // back to what was saved
-                    } else if self.page != Page::Main {
-                        self.turn_to(Page::Main);
-                    } else if !self.input.is_empty() {
-                        self.input.clear();
-                    } else {
-                        self.quit = true;
-                    }
-                }
+                0x1b if i + 1 == b.len() => self.back(),
                 0x1b => i += 1, // Alt and a key
                 0x03 => {
                     self.go_to(self.focus.clone()); // saves what was typed
-                    self.quit = true;
+                    // the server is only stopped on purpose
+                    self.quit = !(self.web && self.server);
                 }
                 b'\t' if !self.pasting => self.go(1),
                 b'\r' | b'\n' if !self.pasting => self.enter(confirmed.take()),
@@ -2011,7 +2331,16 @@ fn song_list(v: &Value) -> Vec<Song> {
     let list = if v["all"].is_array() { &v["all"] } else { &v["tracks"] };
     sources::arr(list)
         .iter()
-        .map(|x| Song { title: sources::s(&x["title"]), artist: sources::s(&x["artist"]), dur: sources::n(&x["dur"]), file: sources::s(&x["file"]), why: sources::s(&x["why"]), lost: x["lost"] == true })
+        .map(|x| Song {
+            title: sources::s(&x["title"]),
+            artist: sources::s(&x["artist"]),
+            dur: sources::n(&x["dur"]),
+            file: sources::s(&x["file"]),
+            why: sources::s(&x["why"]),
+            lost: x["lost"] == true,
+            twin: x["twin"] == true,
+            list: sources::s(&x["list"]),
+        })
         .collect()
 }
 
@@ -2100,6 +2429,129 @@ fn short_log(m: &str) -> Option<String> {
     None
 }
 
+// ---------------------------------------------------------------- the page: the same screen in a browser
+
+/// What a window of the page sends.
+enum Input {
+    Keys(Vec<u8>),
+    Size(usize, usize),
+    Click(usize, usize),
+    Scroll(isize),
+    /// shared to the app: a link for the link box
+    Link(String),
+}
+
+/// The windows of the page that are open, by their id.
+static WINDOWS: LazyLock<Mutex<std::collections::HashMap<String, std::sync::mpsc::Sender<Input>>>> = LazyLock::new(Default::default);
+
+/// What a window of the page sent (POST /api/term): keys, its size, a click or the wheel.
+pub fn web_input(b: &Body) -> Result<(), String> {
+    let tx = WINDOWS.lock().unwrap().get(&bstr(b, "id")).cloned().ok_or("this window is closed")?;
+    let num = |k: &str| b.get(k).and_then(|v| v.as_i64());
+    let mut v = Vec::new();
+    if let Some(k) = b.get("keys").and_then(|v| v.as_str()) {
+        v.push(Input::Keys(k.as_bytes().to_vec()));
+    }
+    if let (Some(c), Some(r)) = (num("cols"), num("rows")) {
+        v.push(Input::Size(c.clamp(1, 1000) as usize, r.clamp(1, 500) as usize));
+    }
+    if let Some([y, x]) = b.get("click").and_then(|v| v.as_array()).map(|a| a.as_slice()) {
+        v.push(Input::Click(y.as_u64().unwrap_or(0) as usize, x.as_u64().unwrap_or(0) as usize));
+    }
+    if let Some(n) = num("scroll") {
+        v.push(Input::Scroll(n.clamp(-1000, 1000) as isize));
+    }
+    if let Some(l) = b.get("link").and_then(|v| v.as_str()) {
+        v.push(Input::Link(l.trim().to_string()));
+    }
+    for i in v {
+        tx.send(i).map_err(|_| "this window is closed".to_string())?;
+    }
+    Ok(())
+}
+
+/// One window of the page (GET /api/term): the screen of the terminal version,
+/// sent to the browser as it would be drawn in a terminal. It counts as an open
+/// window, so mp3mkr keeps running while it is there.
+pub fn web_window(mut w: std::net::TcpStream, cols: usize, rows: usize, open: &str) {
+    let mut rnd = [0u8; 12];
+    let _ = getrandom::getrandom(&mut rnd);
+    let id: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    WINDOWS.lock().unwrap().insert(id.clone(), tx);
+    let live = Arc::new(Mutex::new(Live { alive: true, ..Default::default() }));
+    let (sub, hub, _) = subscribe_with_backlog();
+    crate::sched::HAD_WINDOW.store(true, Ordering::SeqCst);
+    dispatch_to(&live, "state", &crate::api::snapshot().to_string());
+    {
+        let live = live.clone();
+        std::thread::spawn(move || {
+            for m in hub {
+                read_events(&live, std::io::Cursor::new(m.as_slice()));
+            }
+        });
+    }
+    let mut s = Screen::with(Link { remote: None }, live.clone(), true);
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\nevent: hello\ndata: {}\n\n", json!(id));
+    let mut ok = w.write_all(head.as_bytes()).is_ok();
+    // fresh states: a quick look for changes, nothing is downloaded
+    s.post("/api/check", json!({}));
+    // a notification opens its playlist
+    if s.ps.iter().any(|p| p.id == open) {
+        s.turn_to(Page::List(open.to_string()));
+    }
+    let (mut cols, mut rows) = (cols.clamp(1, 1000), rows.clamp(1, 500));
+    let (mut gen, mut last, mut rest) = (u64::MAX, String::new(), Vec::new());
+    let mut sent = Instant::now();
+    while ok && !s.quit && !quitting() {
+        let now = live.lock().unwrap_or_else(|e| e.into_inner()).gen;
+        if now != gen {
+            gen = now;
+            s.update();
+        }
+        let frame = s.draw(cols, rows);
+        if frame != last {
+            let own = s.set.palettes.iter().find(|p| p.id == "own").map(|p| json!([p.a, p.b])).unwrap_or(Value::Null);
+            let palette = if s.set.palette.is_empty() { "terminal" } else { s.set.palette.as_str() };
+            let msg = json!({"t": frame, "f": *s.fields.borrow(), "k": s.typing(), "m": s.page == Page::Main, "p": palette, "o": own});
+            ok = w.write_all(format!("event: frame\ndata: {msg}\n\n").as_bytes()).is_ok();
+            last = frame;
+            sent = Instant::now();
+        } else if sent.elapsed() > Duration::from_secs(5) {
+            // a small ping finds windows that went away
+            ok = w.write_all(b": ping\n\n").is_ok();
+            sent = Instant::now();
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Input::Keys(b)) => {
+                rest.extend(b);
+                rest = s.keys(&rest);
+            }
+            Ok(Input::Size(c, r)) => (cols, rows) = (c, r),
+            Ok(Input::Click(y, x)) => s.click(y, x),
+            Ok(Input::Scroll(n)) => s.scroll(n),
+            Ok(Input::Link(l)) => {
+                // whatever was open: the link goes into the link box
+                s.edit = None;
+                if s.page != Page::Main {
+                    s.turn_to(Page::Main);
+                }
+                s.go_to(Focus::Link);
+                s.input = l;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => break,
+        }
+    }
+    WINDOWS.lock().unwrap().remove(&id);
+    HUB.unsubscribe(sub);
+    if s.quit {
+        let _ = w.write_all(b"event: bye\ndata: {}\n\n");
+        s.post("/api/quit", json!({}));
+    }
+    let _ = w.shutdown(std::net::Shutdown::Both);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2141,6 +2593,62 @@ mod tests {
         assert!(s.quit);
     }
 
+    /// Clicks and taps on the page do what the keys do.
+    #[test]
+    fn screen_clicks() {
+        let ps = vec![Playlist { id: "p1".into(), name: "Mix".into(), total: 3, ..Default::default() }];
+        let live = Live { snap: json!({"playlists": ps}), ..Default::default() };
+        let mut s = Screen::with(Link { remote: None }, Arc::new(Mutex::new(live)), true);
+        s.ps = ps;
+        let place = |s: &Screen, h: &Hit| {
+            s.draw(46, 30);
+            s.hits.borrow().iter().enumerate().find_map(|(y, m)| m.iter().find(|x| x.2 == *h).map(|x| (y, x.0.min(45))))
+        };
+        // the row of things to run goes on in the next line when it does not fit
+        let (y1, _) = place(&s, &Hit::Act(0)).unwrap();
+        let (y4, _) = place(&s, &Hit::Act(3)).unwrap();
+        assert!(y4 > y1, "settings in a line of its own");
+        let (y, x) = place(&s, &Hit::Act(3)).unwrap();
+        s.click(y, x);
+        assert_eq!(s.page, Page::Settings);
+        // a choice; the colours of the page are there, and quitting asks twice
+        assert!(s.rows().iter().any(|r| r.focus == Focus::Set("palette")));
+        let (y, x) = place(&s, &Hit::Act(0)).unwrap();
+        s.click(y, x);
+        assert!(!s.quit && s.confirm == Some("quit"));
+        s.click(y, x);
+        assert!(s.quit);
+        s.quit = false;
+        let (y, x) = place(&s, &Hit::Back).unwrap();
+        s.click(y, x);
+        assert_eq!(s.page, Page::Main);
+        // the link box takes text
+        let (y, x) = place(&s, &Hit::Row(Focus::Link)).unwrap();
+        s.click(y, x);
+        assert!(s.typing() && s.fields.borrow().contains(&y));
+        // a playlist opens; its songs are chosen with a click and the wheel
+        let (y, x) = place(&s, &Hit::Row(Focus::List("p1".into()))).unwrap();
+        s.click(y, x);
+        assert_eq!(s.page, Page::List("p1".into()));
+        // a folder typed on the page is a whole path, never one from where mp3mkr runs
+        s.move_to("  ", None);
+        assert_eq!(s.said.0, "type a folder first");
+        s.move_to("Music", None);
+        assert_eq!(s.said.0, "type the whole path, like ~/Music");
+        s.songs = (0..40).map(|i| Song { title: format!("Song {i}"), file: "f.mp3".into(), ..Default::default() }).collect();
+        let (y, x) = place(&s, &Hit::Song(2)).unwrap();
+        s.click(y, x);
+        assert_eq!((s.focus.clone(), s.at), (Focus::Songs, 2));
+        s.scroll(10);
+        assert_eq!(s.at, 12);
+        s.scroll(-100);
+        assert_eq!(s.at, 0);
+        // Esc does not end the page
+        s.turn_to(Page::Main);
+        s.keys(b"\x1b");
+        assert!(!s.quit);
+    }
+
     #[test]
     fn screen_fits_any_window() {
         let mut s = Screen::new(Link { remote: None });
@@ -2150,8 +2658,8 @@ mod tests {
             assert_eq!(s.draw(cols, rows).matches("\x1b[2K").count(), rows);
         }
         // the same for a playlist's page and the settings
-        s.songs = (0..500).map(|i| Song { title: format!("Song {i}"), artist: "日本語".repeat(9), dur: 200, file: String::new(), why: String::new(), lost: false }).collect();
-        for page in [Page::List(String::new()), Page::Settings] {
+        s.songs = (0..500).map(|i| Song { title: format!("Song {i}"), artist: "日本語".repeat(9), dur: 200, ..Default::default() }).collect();
+        for page in [Page::List(String::new()), Page::Settings, Page::All] {
             s.page = page;
             s.focus = s.rows().last().unwrap().focus.clone();
             s.at = 499;
@@ -2163,7 +2671,7 @@ mod tests {
 
     #[test]
     fn events_parse() {
-        read_events(std::io::Cursor::new(b"event: log\ndata: {\"t\":\"10:00:00\",\"msg\":\"hi\"}\n\n: ping\n\n".to_vec()));
+        read_events(&LIVE, std::io::Cursor::new(b"event: log\ndata: {\"t\":\"10:00:00\",\"msg\":\"hi\"}\n\n: ping\n\n".to_vec()));
         assert!(live().logs.iter().any(|(t, m)| t == "10:00:00" && m == "hi"));
     }
 }

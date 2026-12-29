@@ -214,6 +214,15 @@ fn conn(s: TcpStream, peer: SocketAddr) {
     let Ok(mut w) = s.try_clone() else { return };
     let mut r = BufReader::with_capacity(8 << 10, s);
     while let Some(req) = read_req(&mut r, peer) {
+        if req.path == "/api/term" && req.method == "GET" {
+            if let Some(deny) = guard(&req) {
+                let _ = write_resp(&mut w, &deny, false);
+                return;
+            }
+            let n = |k: &str, d: usize| req.q(k).and_then(|v| v.parse().ok()).unwrap_or(d);
+            crate::tui::web_window(w, n("cols", 80), n("rows", 24), req.q("open").unwrap_or(""));
+            return;
+        }
         if req.path == "/api/events" && req.method == "GET" {
             if let Some(deny) = guard(&req) {
                 let _ = write_resp(&mut w, &deny, false);
@@ -453,7 +462,7 @@ pub fn announce(port: u16) {
         println!("{hint}\n");
     }
     println!("Anyone with the link can use mp3mkr. Songs are saved on this computer.");
-    println!("Stop: Ctrl+C here, ./{me} -stop elsewhere, or Stop server in the page's menu.");
+    println!("Stop: Ctrl+C here, ./{me} -stop elsewhere, or quit in the page's settings.");
     println!("New key (old links stop working): ./{me} -new-key");
     println!();
     let _ = std::io::stdout().flush();

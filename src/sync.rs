@@ -103,15 +103,30 @@ pub fn on_disk(path: &Path) -> bool {
 
 /// A song of a playlist as it was read last: id, title, artist, seconds.
 pub type Listed = (String, String, String, i64);
-/// Every playlist's songs in their order, since the last time it was read.
-/// Second: the ids of those the service took away.
-pub static LISTS: LazyLock<Mutex<HashMap<String, (Vec<Listed>, Vec<String>)>>> = LazyLock::new(Default::default);
+
+/// A playlist as it was read last.
+#[derive(Clone, Default)]
+pub struct Listing {
+    /// its songs in their order
+    pub songs: Vec<Listed>,
+    /// the ids of those the service took away
+    pub lost: Vec<String>,
+    /// uploads taken away whose song the list has as another upload too
+    pub twins: Vec<sources::Twin>,
+}
+/// Every playlist, since the last time it was read.
+pub static LISTS: LazyLock<Mutex<HashMap<String, Listing>>> = LazyLock::new(Default::default);
 
 fn remember(id: &str, f: &sources::Fetched) {
-    let l = f.tracks.iter().map(|t| (t.id.clone(), t.title.clone(), t.artist.clone(), t.dur_ms / 1000)).collect();
-    let lost: Vec<String> = f.lost.iter().cloned().collect();
-    LISTS.lock().unwrap().insert(id.to_string(), (l, lost.clone()));
+    let songs = f.tracks.iter().map(|t| (t.id.clone(), t.title.clone(), t.artist.clone(), t.dur_ms / 1000)).collect();
+    let lost = f.lost.clone();
+    LISTS.lock().unwrap().insert(id.to_string(), Listing { songs, lost: lost.clone(), twins: f.twins.clone() });
     crate::lost::look_up(lost);
+}
+
+/// How many entries the service shows for the list: also the ones it took away.
+fn entries(f: &sources::Fetched) -> i64 {
+    (f.tracks.len() + f.twins.len() + f.lost.len()) as i64
 }
 
 fn playlist(id: &str) -> Option<Playlist> {
@@ -152,14 +167,14 @@ pub fn check_playlist(id: &str) {
     pp.error.clear();
     pp.name = f.name.clone();
     pp.cover = f.cover.clone();
-    pp.total = f.tracks.len() as i64;
+    pp.total = entries(&f);
     pp.warning = f.warning.clone();
     ensure_dir(&mut c, id, &f.name);
     let pp = c.find(id).unwrap();
     let dir = pp.folder().unwrap();
     let man = load_manifest(&dir);
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id) && !f.twins.contains(id));
+    removed.retain(|id| !f.lost.contains(id) && !f.twins.iter().any(|t| t.id == *id));
     pp.added = added.len() as i64;
     pp.removed = removed.len() as i64;
     pp.pending = list_or_none(added.iter().take(100).map(|t| format!("{} - {}", t.artist, t.title)).collect());
@@ -482,7 +497,7 @@ fn sync_inner(id: &str) {
         pp.error.clear();
         pp.name = f.name.clone();
         pp.cover = f.cover.clone();
-        pp.total = f.tracks.len() as i64;
+        pp.total = entries(&f);
         pp.warning = f.warning.clone();
         ensure_dir(&mut c, id, &f.name);
         c.find(id).and_then(|p| p.folder()).unwrap()
@@ -503,7 +518,7 @@ fn sync_inner(id: &str) {
     let mut man = load_manifest(&dir);
     man.url = p.url.clone();
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id) && !f.twins.contains(id)); // taken off the service: the copy is all that is left
+    removed.retain(|id| !f.lost.contains(id) && !f.twins.iter().any(|t| t.id == *id)); // taken off the service: the copy is all that is left
     let renew = RENEW.lock().unwrap().remove(id);
     logf!("Syncing {}: {} new, {} removed", f.name, added.len(), removed.len());
     if added.is_empty() && removed.is_empty() && !renew {
@@ -1377,10 +1392,10 @@ pub fn encode_mp3(t: &Track, audio: &Path, cover: Option<&Path>, out: &Path, tag
     meta("album", &t.album);
     meta("album_artist", &t.album_artist);
     if t.track_no > 0 {
-        meta("track", &if t.track_count > 0 { format!("{}/{}", t.track_no, t.track_count) } else { t.track_no.to_string() });
+        meta("track", &if t.track_count >= t.track_no { format!("{}/{}", t.track_no, t.track_count) } else { t.track_no.to_string() });
     }
     if t.disc_no > 0 {
-        meta("disc", &if t.disc_count > 0 { format!("{}/{}", t.disc_no, t.disc_count) } else { t.disc_no.to_string() });
+        meta("disc", &if t.disc_count >= t.disc_no { format!("{}/{}", t.disc_no, t.disc_count) } else { t.disc_no.to_string() });
     }
     meta("date", &t.year);
     meta("genre", &t.genre);

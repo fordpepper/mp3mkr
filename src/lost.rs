@@ -77,7 +77,7 @@ pub fn look_up(ids: Vec<String>) {
             push_state();
         }
         // their playlists are read again, so another upload of them is looked for
-        let lists: Vec<String> = crate::sync::LISTS.lock().unwrap().iter().filter(|(_, (_, l))| l.iter().any(|i| named.contains(i))).map(|(p, _)| p.clone()).collect();
+        let lists: Vec<String> = crate::sync::LISTS.lock().unwrap().iter().filter(|(_, l)| l.lost.iter().any(|i| named.contains(i))).map(|(p, _)| p.clone()).collect();
         for p in lists {
             crate::sync::check_playlist(&p);
         }
@@ -128,12 +128,14 @@ mod tests {
         assert_eq!(super::parse("<title> - YouTube</title>"), super::Lost::default());
     }
 
-    /// Asks the real services: cargo test -- --ignored lost
+    /// Asks the real services about a video taken off YouTube:
+    /// LOST_ID=… cargo test -- --ignored lost
     #[test]
     #[ignore]
     fn lost_live() {
+        let id = std::env::var("LOST_ID").unwrap_or_default();
         let t = std::time::Instant::now();
-        println!("{:?} {:?}", super::name("dQw4w9WgXcQ"), t.elapsed());
-        println!("{:?} {:?}", super::reason("dQw4w9WgXcQ"), t.elapsed());
+        println!("{:?} {:?}", super::name(&id), t.elapsed());
+        println!("{:?} {:?}", super::reason(&id), t.elapsed());
     }
 }

@@ -3,7 +3,7 @@
 use crate::names::{check_template, NAME_CODES};
 use crate::platform;
 use crate::sched;
-use crate::sources::{detect_service, svc_name};
+use crate::sources::{self, detect_service, svc_name};
 use crate::state::*;
 use crate::sync;
 use crate::{os_name, server_mode, VERSION};
@@ -124,6 +124,7 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             Ok(None)
         }
         "/api/move" => crate::moves::api_move(b).map(|_| None),
+        "/api/term" => crate::tui::web_input(b).map(|_| None),
         "/api/quit" => {
             sched::NO_WAKE.store(true, Ordering::SeqCst); // quit means quit: no checks until opened again
             platform::app_msg("NEXT", &["0"]);
@@ -315,12 +316,13 @@ fn log_settings_change(old: &Settings, new: &Settings) {
 fn tell_downloads(id: &str) {
     let Some(p) = cfg().playlists.iter().find(|p| p.id == id).cloned() else { return };
     if p.error.is_empty() && p.state.is_empty() {
-        let here = p.total - p.added;
-        let mut s = match p.added {
-            0 => format!("{}: all {} songs are downloaded", p.name, p.total),
-            n => format!("{}: {here} of {} songs are downloaded, {n} not", p.name, p.total),
+        let rows = all_songs(&p, p.folder().as_deref());
+        let here = rows.iter().filter(|r| r.get("file").is_some()).count();
+        let lost = rows.iter().filter(|r| r["lost"] == true).count();
+        let mut s = match rows.len() - here - lost {
+            0 => format!("{}: all {} songs are downloaded", p.name, here),
+            n => format!("{}: {here} of {} songs are downloaded, {n} not", p.name, rows.len() - lost),
         };
-        let lost = sync::LISTS.lock().unwrap().get(id).map_or(0, |l| l.1.len());
         if lost > 0 {
             s += &format!(". {lost} {} taken off {}", if lost == 1 { "was" } else { "were" }, svc_name(&p.service));
         }
@@ -329,7 +331,8 @@ fn tell_downloads(id: &str) {
 }
 
 /// Every song of a playlist in its order: "file" when it is downloaded, "why" when it
-/// failed, "lost" when the service took it away (those come last).
+/// failed, "lost" when the service took it away (those come last), "twin" for an
+/// upload taken away whose song the list has as another upload (with its file).
 fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
     let man = dir.map(sync::load_manifest).unwrap_or_default();
     let here = |e: &MEntry| dir.map(|d| sync::on_disk(&d.join(&e.file))).unwrap_or(false);
@@ -344,28 +347,48 @@ fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let list = sync::LISTS.lock().unwrap().get(&p.id).cloned();
-    if let Some((list, _)) = &list {
-        for (id, title, artist, dur) in list {
-            seen.insert(id.clone());
-            out.push(match man.tracks.get(id).filter(|e| here(e)) {
-                Some(e) => saved(e),
-                None => missing(title, artist, *dur),
-            });
+    if let Some(l) = &list {
+        let rows: Vec<Value> = l
+            .songs
+            .iter()
+            .map(|(id, title, artist, dur)| {
+                seen.insert(id.clone());
+                match man.tracks.get(id).filter(|e| here(e)) {
+                    Some(e) => saved(e),
+                    None => missing(title, artist, *dur),
+                }
+            })
+            .collect();
+        // a removed upload stands where it is in the list, as the song it is the same as
+        let number = |k: usize| k + 1 + l.twins.iter().filter(|t| t.at <= k).count();
+        let twin = |t: &sources::Twin| {
+            let k = l.songs.iter().position(|s| s.0 == t.of)?;
+            let reason = crate::lost::get(&t.id).map(|x| x.why).filter(|w| !w.is_empty()).unwrap_or_else(|| format!("taken off {}", svc_name(&p.service)));
+            let mut x = rows[k].clone();
+            x["why"] = json!(format!("same song as number {}, this upload is gone: {reason}", number(k)));
+            x["twin"] = json!(true);
+            Some(x)
+        };
+        for (i, row) in rows.iter().enumerate() {
+            out.extend(l.twins.iter().filter(|t| t.at == i).filter_map(twin));
+            out.push(row.clone());
         }
+        out.extend(l.twins.iter().filter(|t| t.at >= rows.len()).filter_map(twin));
+        seen.extend(l.twins.iter().map(|t| t.id.clone()));
     }
     // not read since the start: what was saved, then what was missing the last time.
     // Also songs the service took away: their files stay
     for id in man.order.iter().chain(man.tracks.keys()) {
         if let Some(e) = man.tracks.get(id).filter(|e| seen.insert(id.clone()) && here(e)) {
             let mut x = saved(e);
-            if list.as_ref().is_some_and(|l| !l.1.contains(id)) {
+            if list.as_ref().is_some_and(|l| !l.lost.contains(id)) {
                 x["why"] = json!("left the playlist");
             }
             out.push(x);
         }
     }
-    if let Some((_, lost)) = &list {
-        for id in lost.iter().filter(|i| !seen.contains(*i)) {
+    if let Some(l) = &list {
+        for id in l.lost.iter().filter(|i| !seen.contains(*i)) {
             let x = crate::lost::get(id).unwrap_or_default();
             let title = if x.title.is_empty() { format!("youtu.be/{id}") } else { x.title };
             let why = if x.why.is_empty() { format!("taken off {}", svc_name(&p.service)) } else { x.why };
@@ -382,6 +405,18 @@ fn all_songs(p: &Playlist, dir: Option<&Path>) -> Vec<Value> {
 
 fn tracks(b: &Body) -> Result<Value, String> {
     let id = bstr(b, "id");
+    if id.is_empty() {
+        // every song of every playlist, with the playlist's name
+        let ps = cfg().playlists.clone();
+        let mut all = Vec::new();
+        for p in &ps {
+            for mut x in all_songs(p, p.folder().as_deref()) {
+                x["list"] = json!(p.name);
+                all.push(x);
+            }
+        }
+        return Ok(json!({"all": all}));
+    }
     let p = cfg().playlists.iter().find(|p| p.id == id).cloned().ok_or("unknown playlist")?;
     let mut rows = Vec::new();
     let mut old = 0;

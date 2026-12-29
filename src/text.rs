@@ -15,7 +15,7 @@ re!(RE_FEAT_END, r"(?i)\s+(feat\.?|ft\.?|featuring)\s.*$");
 re!(RE_REMAST, r"(?i)\s*([\(\[][^\)\]]*remaster[^\)\]]*[\)\]]|\s-\s.*remaster.*$)");
 re!(RE_NON_WORD, r"[^\p{L}\p{N}]+");
 re!(RE_PARENS, r"\s*[\(\[][^\)\]]*[\)\]]");
-re!(RE_VIDEO_JUNK, r"(?i)\s*[\(\[](official[^\)\]]*|[^\)\]]*lyrics?( video)?|audio|hd|hq|4k|mv|m/v|visuali[sz]er|video|clip officiel|videoclip)[\)\]]");
+re!(RE_VIDEO_JUNK, r"(?i)\s*[\(\[](official[^\)\]]*|[^\)\]]*lyrics?( video)?|audio|hd|hq|4k|mv|m/v|visuali[sz]er|video|clip officiel|videoclip)[\)\]]|\s+[-–]\s+official (music )?video$");
 re!(RE_ALBUM_KIND, r"(?i)\s+-\s+(single|ep)$");
 
 /// "Song (feat. X) - 2015 Remaster" -> "Song"
@@ -80,6 +80,20 @@ pub fn strip_parens(s: &str) -> String {
 
 pub fn clean_video_title(s: &str) -> String {
     RE_VIDEO_JUNK.replace_all(s, "").trim().to_string()
+}
+
+/// The artist and title of a video called "Artist - Title", or "Title - Artist"
+/// when it is on the artist's own channel.
+pub fn video_names(title: &str, channel: &str) -> Option<(String, String)> {
+    let (a, t) = cut_dash(title)?;
+    let key = |x: &str| x.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let ch = key(channel);
+    let owns = |name: &str| !key(name).is_empty() && ch.starts_with(&key(name));
+    let right = clean_video_title(&t);
+    if owns(&right) && !owns(&a) {
+        return Some((right, a));
+    }
+    Some((a, t))
 }
 
 /// Splits "Artist - Title" on a hyphen, en dash or em dash.

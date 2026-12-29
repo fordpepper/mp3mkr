@@ -181,10 +181,22 @@ fn youtube_title_cleanup() {
         ("Song (Visualizer)", "Song"),
         ("Song (Live at Wembley)", "Song (Live at Wembley)"),
         ("Song (feat. X)", "Song (feat. X)"),
+        ("I Should Be So Lucky - Official Video", "I Should Be So Lucky"),
     ] {
         assert_eq!(clean_video_title(i), w);
     }
     assert_eq!(strip_parens("Umbrella (Orange Version) [HD]"), "Umbrella");
+    // the other way round, on the artist's own channel
+    for (t, ch, w) in [
+        ("(JUST LIKE) STARTING OVER. (Ultimate Mix, 2020) - John Lennon (official music video HD)", "johnlennon", ("John Lennon", "(JUST LIKE) STARTING OVER. (Ultimate Mix, 2020)")),
+        ("Shaddap You Face - Joe Dolce", "JoeDolceVEVO", ("Joe Dolce", "Shaddap You Face")),
+        ("Blondie - Call me", "BlondieMusicOfficial", ("Blondie", "Call me")),
+        ("Dead Or Alive - You Spin Me Round (Like A Record) [Official 4K Video]", "deadoralivetv", ("Dead Or Alive", "You Spin Me Round (Like A Record) [Official 4K Video]")),
+        ("Queen and David Bowie - Under Pressure (Official Video)", "Queen Official", ("Queen and David Bowie", "Under Pressure (Official Video)")),
+    ] {
+        let (a, b) = video_names(t, ch).unwrap();
+        assert_eq!((a.as_str(), b.as_str()), w);
+    }
 }
 
 fn set(v: serde_json::Value) -> Result<Option<serde_json::Value>, String> {
@@ -418,7 +430,7 @@ fn ui_scripts_parse() {
         rest = &after[end..];
         n += 1;
     }
-    assert!(n >= 2);
+    assert!(n >= 1);
 }
 
 #[test]

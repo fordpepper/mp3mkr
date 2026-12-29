@@ -176,7 +176,8 @@ pub fn repair(id: &str, dir: &Path, tracks: &[Track]) {
 fn album_tags(t: &Track) -> Vec<(&'static str, String)> {
     let of = |n: i64, all: i64| match (n, all) {
         (0, _) => String::new(),
-        (n, 0) => n.to_string(),
+        // also a count below the number: the services' records differ at times
+        (n, all) if all < n => n.to_string(),
         (n, all) => format!("{n}/{all}"),
     };
     let mut v = vec![
@@ -416,6 +417,12 @@ mod tests {
             let z = &two[two.len() - 128..];
             assert!(z.starts_with(b"TAG") && z[63..69] == *b"?????\0" && z[93..97] == *b"2011" && z[126] == 5);
         }
+    }
+
+    #[test]
+    fn track_numbers() {
+        let trck = |n, all| album_tags(&Track { track_no: n, track_count: all, ..Default::default() }).into_iter().find(|x| x.0 == "TRCK").unwrap().1;
+        assert_eq!((trck(5, 12), trck(5, 0), trck(11, 10), trck(0, 10)), ("5/12".into(), "5".into(), "11".into(), String::new()));
     }
 
     #[test]

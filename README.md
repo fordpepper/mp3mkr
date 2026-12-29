@@ -22,18 +22,22 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
   song's name, which it gets from the Internet Archive. Only songs whose name cannot be found are
   listed as taken off, with the reason YouTube gives.
 - *Check downloads* looks which songs are really there. The list shows every song of the
-  playlist: `[x]` downloaded, `[ ]` not yet, `[!]` failed, `[-]` taken off YouTube.
-- The page looks like a terminal and has a prompt that takes links and commands (type `help`),
-  but every command is a button too. Nothing on it moves. Dark or light, with eleven colour
-  palettes, one made from your newest covers, and your own.
-- The song list can be searched. Downloads can be paused.
+  playlist: `[x]` downloaded, `[ ]` not yet, `[!]` failed, `[-]` taken off YouTube, `[=]` an
+  upload taken off YouTube whose song the playlist has again (YouTube Music counts both, so
+  the numbers are the same as there).
+- *Songs* on the first page lists every song of every playlist, with the same marks.
+- The page in the browser is the terminal version's own screen: it looks the same and works
+  the same, with the keyboard, or with clicks, taps, the mouse wheel and swipes. Nothing on it
+  moves. Fourteen colour palettes (terminal, light, Arch, one made from your newest covers, …)
+  and your own two colours.
+- Song lists can be searched. Downloads can be paused.
 - Checks for changes on a schedule, optionally only on Wi-Fi. It only runs while
   it has something to do; on Android an alarm wakes it for each check.
 - Written in Rust: it uses about 3 MB of memory while it waits.
 
 ![mp3mkr](docs/screenshot.jpg)
 
-<img src="docs/phone.jpg" alt="mp3mkr on a phone" width="300"> <img src="docs/songs.jpg" alt="Several playlists on a phone" width="300">
+<img src="docs/phone.jpg" alt="mp3mkr on a phone" width="300"> <img src="docs/songs.jpg" alt="Every song of every playlist on a phone" width="300">
 
 ## Download
 
@@ -70,7 +74,8 @@ How to start them:
 
 The `terminal-lite` files run only in the terminal (on Linux and macOS: `chmod +x` it
 first). Started without anything after it, it shows one screen: paste a playlist link and
-press Enter. It is used with the keyboard only and can do everything the page can.
+press Enter. It is used with the keyboard and can do everything the page can; the page is this
+same screen.
 
 ![mp3mkr in the terminal](docs/terminal.png) ![A playlist's songs](docs/terminal-songs.png)
 
@@ -79,13 +84,14 @@ press Enter. It is used with the keyboard only and can do everything the page ca
 | Tab, ↑ ↓ | move from row to row, and through the songs (also Page Up/Down, Home, End) |
 | Enter | on the link: download it, or sync everything when it is empty; on a playlist: open it; on *sync*, *check* and so on: run it |
 | ← → | pick what to run, or change a setting (or type the choice, like `192`) |
-| Esc | back to the first page; there it quits |
+| Esc | back to the first page; there it quits (the page stays open) |
 | Ctrl+C | quit |
+| Click, tap, wheel, swipe | on the page: pick a row, a choice or a button; scroll through the songs |
 
 A playlist's page has sync, check, redo (songs from older versions again, for the better sound),
 open, remove, delete, its folder and the list of its songs. *Settings* has the automatic
 checks (every so many minutes, at a time of day), what happens with changes, sound quality,
-covers, downloads at once and file names. With *when closed: keep checking*, a copy without a
+covers, downloads at once and file names; on the page also its colours and *quit*. With *when closed: keep checking*, a copy without a
 screen goes on after you quit; `stop` ends it.
 
 Commands for scripts and servers:
@@ -116,7 +122,7 @@ in the same network. Songs are saved on the server. The server has its own port 
 and its own playlists and settings, so it can run next to the normal app.
 
 - **Stop it:** Ctrl+C, `./mp3mkr-linux-server -stop` from another terminal, or
-  *Stop the server* in the page's settings.
+  *quit* in the page's settings (Enter twice).
 - **Other devices cannot connect?** A firewall blocks them. With firewalld:
   `sudo firewall-cmd --permanent --add-port=47824/tcp && sudo firewall-cmd --reload`;
   with ufw: `sudo ufw allow 47824/tcp`.

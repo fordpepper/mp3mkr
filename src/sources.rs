@@ -19,10 +19,20 @@ pub struct Fetched {
     pub warning: String,
     pub tracks: Vec<Track>,
     /// songs the list still has, but that cannot be played any more: copies on disk stay
-    pub lost: HashSet<String>,
-    /// taken off too, but the list has another upload of the same song: hidden, as
-    /// YouTube Music hides them, and copies on disk stay
-    pub twins: HashSet<String>,
+    pub lost: Vec<String>,
+    /// taken off too, but the list has another upload of the same song: YouTube
+    /// Music hides them and plays the other one. Copies on disk stay
+    pub twins: Vec<Twin>,
+}
+
+/// An entry whose upload was taken off, while the list has the same song as another upload.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Twin {
+    pub id: String,
+    /// its place in the list: before the song with this index
+    pub at: usize,
+    /// the entry with the same song
+    pub of: String,
 }
 
 // ---------------------------------------------------------------- JSON helpers (keys like Go: any case)
@@ -856,7 +866,8 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
                     f.tracks.push(Track { id, title: x.title, artist: x.artist, dur_ms: x.dur * 1000, index: f.tracks.len(), ..Default::default() });
                 }
                 None => {
-                    f.lost.insert(id);
+                    seen.insert(id.clone());
+                    f.lost.push(id);
                 }
             }
             continue;
@@ -869,7 +880,7 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
         let mut title = title0;
         if let Some(a) = artist.strip_suffix(" - Topic") {
             artist = a.to_string();
-        } else if let Some((a, t)) = cut_dash(&title) {
+        } else if let Some((a, t)) = video_names(&title, &artist) {
             artist = a;
             title = t;
         }
@@ -918,11 +929,16 @@ fn hide_twins(f: &mut Fetched) {
         let (x, y) = (first_artist(&a.artist).to_lowercase(), first_artist(&b.artist).to_lowercase());
         similarity(&a.title, &b.title) >= 0.9 && (x.contains(&y) || y.contains(&x))
     };
-    let twins: HashSet<String> = f.tracks.iter().filter(|t| t.ytid.is_empty() && f.tracks.iter().any(|o| !o.ytid.is_empty() && same(t, o))).map(|t| t.id.clone()).collect();
+    let mut twins: Vec<Twin> = Vec::new();
+    for t in f.tracks.iter().filter(|t| t.ytid.is_empty()) {
+        if let Some(o) = f.tracks.iter().find(|o| !o.ytid.is_empty() && same(t, o)) {
+            twins.push(Twin { id: t.id.clone(), at: t.index - twins.len(), of: o.id.clone() });
+        }
+    }
     if twins.is_empty() {
         return;
     }
-    f.tracks.retain(|t| !twins.contains(&t.id));
+    f.tracks.retain(|t| !twins.iter().any(|x| x.id == t.id));
     for (i, t) in f.tracks.iter_mut().enumerate() {
         t.index = i;
     }
@@ -975,7 +991,15 @@ pub struct YtResult {
 pub const YTM_SONGS: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 pub const YTM_VIDEOS: &str = "EgWKAQIQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 
+/// After very many searches in a short time YouTube refuses them from this network
+/// for a while ("Sorry…"). None are sent until then, so that it ends sooner.
+static REFUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+const REFUSED: &str = "YouTube does not answer searches from this network for a while (too many at once); it is tried again at the next sync";
+
 pub fn ytm_search(q: &str, params: &str) -> Result<Vec<YtResult>, String> {
+    if REFUSED_UNTIL.lock().unwrap().is_some_and(|t| Instant::now() < t) {
+        return Err(REFUSED.into());
+    }
     let body = serde_json::json!({
         "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241106.01.00", "hl": "en", "gl": "US"}},
         "query": q,
@@ -998,6 +1022,14 @@ pub fn ytm_search(q: &str, params: &str) -> Result<Vec<YtResult>, String> {
                 out = b;
                 err.clear();
                 break;
+            }
+            Ok((403 | 429, _)) => {
+                let mut until = REFUSED_UNTIL.lock().unwrap();
+                if !until.is_some_and(|t| Instant::now() < t) {
+                    logf!("YouTube does not answer searches for now; no more are sent for 20 minutes");
+                }
+                *until = Some(Instant::now() + Duration::from_secs(20 * 60));
+                return Err(REFUSED.into());
             }
             Ok((code, _)) => {
                 err = format!("YouTube Music search HTTP {code}");
@@ -1518,9 +1550,12 @@ mod cover_tests {
             tracks: vec![t("a", "First", "X", true), t("gone", "Old Hit", "Band", false), t("alone", "Old Song", "Y", false), t("b", "Old Hit", "Band & Friend", true)],
             ..Default::default()
         };
+        for (i, t) in f.tracks.iter_mut().enumerate() {
+            t.index = i;
+        }
         hide_twins(&mut f);
         assert_eq!(f.tracks.iter().map(|t| (t.id.as_str(), t.index)).collect::<Vec<_>>(), [("a", 0), ("alone", 1), ("b", 2)]);
-        assert!(f.twins.contains("gone") && f.twins.len() == 1);
+        assert_eq!(f.twins, [Twin { id: "gone".into(), at: 1, of: "b".into() }]);
     }
 
     #[test]
