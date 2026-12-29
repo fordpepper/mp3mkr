@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>mp3mkr: your playlists as MP3 files</title>
-<meta name="description" content="mp3mkr keeps playlists from Apple Music, Spotify, YouTube Music, Deezer, SoundCloud and TIDAL as tagged MP3 files in a folder, and keeps them up to date. Free and open source.">
+<meta name="description" content="mp3mkr copies playlists from Apple Music, Spotify, YouTube Music, Deezer, SoundCloud and TIDAL into a folder of tagged MP3s and keeps the folder up to date. Free and open source.">
 <meta property="og:title" content="mp3mkr: your playlists as MP3 files">
 <meta property="og:description" content="Playlists from six services as tagged MP3s in a folder, kept up to date. For MP3 players, car stereos and phones.">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#edf0f4">
+<meta name="theme-color" content="#eef0f3">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312263a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%231793d1'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2312263a'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%231793d1'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -18,76 +18,66 @@
 
 :root{
   /* the page */
-  --frost:#edf0f4; --paper:#f8f9fb; --graphite:#1b1d22; --slate:#5b6170; --hair:#d3d8e0;
-  /* the app's own screen */
-  --screen:#1d1d1f; --screen-dim:#9a9a9c;
-  /* the covers: every colour on the page comes from them */
-  --night:#12263a; --sky:#1793d1; --apricot:#f4a259; --plum:#5b2a86; --brick:#8c3b2b; --butter:#ffcf56; --cream:#fff3d6;
+  --bg:#eef0f3; --card:#f8f9fb; --ink:#16181d; --slate:#5a606d; --rule:#d2d7df; --rule-soft:#e3e7ec;
+  /* the app's own colours: its screen and its default blue */
+  --screen:#1d1d1f; --screen-dim:#9a9a9c; --blue:#1793d1; --green:#33d17a;
+  /* the covers */
+  --night:#12263a; --apricot:#f4a259; --plum:#5b2a86; --brick:#8c3b2b; --butter:#ffcf56; --cream:#fff3d6;
   --mono:"Adwaita Mono",ui-monospace,monospace;
   --sans:"Archivo",system-ui,sans-serif;
-  --wide:"wdth" 125;
   --ease:cubic-bezier(.22,.8,.24,1);
-  --page:min(1180px, 100% - 2*clamp(20px, 5vw, 56px));
+  --gut:max(clamp(20px,5vw,56px), env(safe-area-inset-left), env(safe-area-inset-right));
+  --tile:136px; --tgap:20px;
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:72px}
-body{margin:0;background:var(--frost);color:var(--graphite);font:400 1.0625rem/1.6 var(--sans);font-optical-sizing:auto;-webkit-font-smoothing:antialiased}
-a{color:inherit}
-:focus-visible{outline:2px solid var(--sky);outline-offset:3px;border-radius:4px}
-.wrap{width:var(--page);margin-inline:auto}
-h1,h2,h3{font-family:var(--sans);font-variation-settings:var(--wide);margin:0;letter-spacing:-.015em}
-h2{font-size:clamp(1.9rem,3.6vw,3rem);font-weight:760;line-height:1.02;max-width:16ch}
-h3{font-size:1.05rem;font-weight:700;letter-spacing:0}
-p{margin:0 0 1em;max-width:60ch}
-.lead{font-size:clamp(1.08rem,1.4vw,1.25rem);color:#2e323b}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1.0625rem/1.6 var(--sans);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:4px}
+.wrap{width:min(1180px, 100% - 2*var(--gut));margin-inline:auto}
+h1,h2,h3{font-family:var(--sans);font-variation-settings:"wdth" 88;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.75rem,6.3vw,5.4rem);font-weight:720;line-height:.94;letter-spacing:-.028em;word-spacing:.04em}
+h2{font-size:clamp(1.75rem,3.3vw,2.7rem);font-weight:700;line-height:1.06;letter-spacing:-.012em;word-spacing:.04em;max-width:20ch}
+h3{font-size:1.06rem;font-weight:680;font-variation-settings:"wdth" 100}
+p{margin:0 0 1em;max-width:62ch}
+.lead{font-size:clamp(1.1rem,1.45vw,1.28rem);line-height:1.55}
 .quiet{color:var(--slate)}
-code,.mono{font-family:var(--mono);font-size:.92em}
-section{padding-block:clamp(72px,11vw,144px)}
+section{padding-block:clamp(72px,10vw,136px)}
+section+section{border-top:1px solid var(--rule-soft)}
+.head{margin-bottom:clamp(28px,4vw,48px)}
+.head h2{margin-bottom:18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border-radius:8px;font:600 1rem var(--sans);text-decoration:none;background:var(--ink);color:#fff;border:0;cursor:pointer;transition:background .2s}
+.btn:active{background:#2c3038}
+@media (hover:hover){.btn:hover{background:#2c3038}}
 
-/* ---------------------------------------------------------------- top bar */
-.bar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--frost) 78%,transparent);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid transparent;transition:border-color .3s}
-.bar.edge{border-bottom-color:var(--hair)}
-.bar .wrap{display:flex;align-items:center;gap:28px;height:60px}
-.mark{font:700 1.05rem var(--mono);text-decoration:none;letter-spacing:.01em;margin-right:auto}
-.bar nav{display:flex;gap:24px;font-size:.95rem}
-.bar nav a{text-decoration:none;color:var(--slate);transition:color .2s}
-.bar nav a:hover{color:var(--graphite)}
-@media (max-width:640px){.bar nav a:not(.keep){display:none}}
+/* ------------------------------------------------------------ top bar */
+.bar{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid transparent;transition:border-color .3s}
+.bar.edge{border-bottom-color:var(--rule)}
+.bar .wrap{display:flex;align-items:center;height:60px}
+.mark{font:700 1.05rem var(--mono);text-decoration:none;margin-right:auto;padding:12px 0}
+.bar nav{display:flex;gap:4px;font-size:.97rem}
+.bar nav a{text-decoration:none;color:var(--slate);padding:12px 10px}
+.bar nav a:last-child{padding-right:0}
+@media (hover:hover){.bar nav a:hover{color:var(--ink)}}
+@media (max-width:700px){.bar nav a:not(.keep){display:none}}
 
-/* ---------------------------------------------------------------- hero */
-.hero{position:relative;padding-block:clamp(40px,7vw,96px) clamp(64px,9vw,120px);overflow:clip}
-.hero .wrap{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,7fr);gap:clamp(32px,5vw,72px);align-items:center}
-.hero .wrap>div:first-child{position:relative;z-index:2}
-.hero h1{font-size:clamp(2.7rem,5.6vw,5.3rem);font-weight:800;line-height:.93;letter-spacing:-.025em;margin-bottom:28px}
-.hero .lead{margin-bottom:34px}
-.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.btn{display:inline-flex;align-items:center;gap:10px;padding:15px 22px;border-radius:999px;font:600 1rem var(--sans);text-decoration:none;border:1px solid transparent;transition:transform .25s var(--ease),background .25s,box-shadow .25s}
-.btn.main{background:var(--graphite);color:#fff;box-shadow:0 10px 30px -12px rgba(18,38,58,.55)}
-.btn.main:hover{transform:translateY(-1px);box-shadow:0 16px 36px -14px rgba(18,38,58,.6)}
-.btn.soft{border-color:var(--hair);background:rgba(255,255,255,.55)}
-.btn.soft:hover{background:#fff}
-.btn small{font:400 .8rem var(--mono);opacity:.7}
-.fine{margin-top:18px;font-size:.92rem;color:var(--slate)}
+/* ------------------------------------------------------------ hero */
+.hero{padding-block:clamp(36px,6vw,88px) clamp(56px,7vw,96px);overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,72px);align-items:center}
+.hero h1{margin-bottom:26px}
+.hero .lead{margin-bottom:32px;max-width:34ch}
+.ctas{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px}
+.alt{padding:13px 0;color:var(--slate)}
+@media (max-width:900px){.hero-grid{grid-template-columns:minmax(0,1fr)}.hero .lead{max-width:42ch}}
 
-/* the covers behind the window: their colours are the glow */
-.stage{position:relative;isolation:isolate}
-.wall{position:absolute;inset:-14% -18% -10% -10%;display:grid;grid-template-columns:repeat(6,1fr);gap:14px;z-index:-1;transform:rotate(-6deg);opacity:.95}
-.wall svg{width:100%;height:auto;border-radius:10px;display:block}
-.glow{position:absolute;inset:-8%;z-index:-1;filter:blur(46px) saturate(1.35);opacity:.75}
-.glow .wall{position:static;transform:none;inset:auto}
-.wall.crisp{filter:none;opacity:.5;mask-image:radial-gradient(closest-side,transparent 55%,#000 100%);-webkit-mask-image:radial-gradient(closest-side,transparent 55%,#000 100%)}
-
-/* the app's screen, as it is */
-.window{position:relative;border-radius:16px;background:color-mix(in srgb,var(--screen) 90%,transparent);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:#fff;box-shadow:0 40px 80px -30px rgba(18,38,58,.55),0 0 0 1px rgba(255,255,255,.06) inset;overflow:hidden;container-type:inline-size}
-.window .chrome{display:flex;gap:7px;padding:13px 16px 0}
-.window .chrome i{width:11px;height:11px;border-radius:50%;background:#3a3a3d}
-.scr{font:400 clamp(10.5px,1.75cqw,14.5px)/1.5 var(--mono);white-space:pre;padding:2.2em 0 2.4em;margin:0;text-align:left;letter-spacing:0;overflow:hidden}
+/* the app's screen, as the terminal version draws it */
+.screen{border-radius:12px;background:var(--screen);color:#fff;container-type:inline-size}
+.scr{font:400 clamp(11px,3.55cqw,14.5px)/1.5 var(--mono);white-space:pre;padding:2em 0 2.2em;margin:0 auto;overflow:hidden}
 .scr .d{color:var(--screen-dim)}
 .scr .b{font-weight:700}
 .scr .r{background:#fff;color:var(--screen)}
-.scr .g{color:#33d17a}
 .scr .bigbtn{cursor:pointer}
-/* lines drawn with box letters join up, like the app's page draws them */
+/* lines drawn with box letters join up, as on the app's page */
 .x{display:inline-block;position:relative;width:1ch;height:1.5em;vertical-align:top}
 .x::before{content:"";position:absolute;border:0 solid currentColor}
 .h::before{left:0;right:0;top:50%;border-top-width:1px}
@@ -96,148 +86,153 @@ section{padding-block:clamp(72px,11vw,144px)}
 .tr::before{left:0;right:calc(50% - 1px);top:50%;bottom:0;border-right-width:1px;border-top-width:1px;border-top-right-radius:6px}
 .bl::before{left:50%;right:0;top:0;bottom:calc(50% - 1px);border-left-width:1px;border-bottom-width:1px;border-bottom-left-radius:6px}
 .br::before{left:0;right:calc(50% - 1px);top:0;bottom:calc(50% - 1px);border-right-width:1px;border-bottom-width:1px;border-bottom-right-radius:6px}
-.scr .bigbtn:hover .lbl{background:#fff;color:var(--screen)}
 
-/* the folder the songs go to */
-.folder{position:relative;margin:-26px 0 0 auto;width:min(88%,520px);background:var(--paper);border-radius:14px;box-shadow:0 30px 60px -28px rgba(18,38,58,.5),0 0 0 1px rgba(18,38,58,.06);padding:14px 16px 10px;z-index:2}
-.folder .path{font:400 .8rem var(--mono);color:var(--slate);display:flex;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--hair)}
-.files{list-style:none;margin:0;padding:0;min-height:3px}
-.files li{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #e8ecf1;font:400 .84rem var(--mono)}
-.files li:last-child{border-bottom:0}
-.files li svg{width:34px;height:34px;border-radius:5px;display:block}
-.files li .sz{color:var(--slate);font-size:.78rem}
-.files li.new{animation:drop .7s var(--ease) both}
-@keyframes drop{from{opacity:0;transform:translateY(-10px) scale(.98);clip-path:inset(0 0 100% 0)}to{opacity:1;transform:none;clip-path:inset(0 0 0 0)}}
-.files .empty{color:var(--slate);font:400 .84rem var(--mono);padding:10px 0}
+/* the folder, as a file manager shows it: runs off the right edge */
+.folder{margin-top:clamp(48px,6vw,80px)}
+.folder-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-bottom:14px;border-bottom:1px solid var(--rule);margin-bottom:22px}
+.folder-top code{font:400 .92rem var(--mono)}
+.folder-top span{color:var(--slate);font-size:.95rem;font-variant-numeric:tabular-nums}
+.shelf{list-style:none;margin:0;display:flex;gap:var(--tgap);overflow-x:auto;padding:0 max(var(--gut), calc((100% - 1180px) / 2)) 14px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.tile{flex:0 0 var(--tile);width:var(--tile);overflow:hidden}
+.tile>div{width:var(--tile)}
+.tile svg{display:block;width:100%;height:auto;border-radius:4px}
+.tile b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-top:10px;font-weight:560;font-size:.93rem;line-height:1.3;overflow:hidden;overflow-wrap:anywhere}
+.tile span{display:block;color:var(--slate);font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);margin-right:7px;vertical-align:.12em}
+.tile.in{animation:tile-in .75s var(--ease) both}
+@keyframes tile-in{from{flex-basis:0;width:0;margin-right:calc(-1 * var(--tgap));opacity:0}to{flex-basis:var(--tile);width:var(--tile);margin-right:0;opacity:1}}
+.tile.in svg{animation:drop .75s var(--ease) both}
+@keyframes drop{from{transform:translateY(-18px)}}
+@media (max-width:600px){:root{--tile:112px;--tgap:14px}}
 
-@media (max-width:900px){
-  .hero .wrap{grid-template-columns:1fr}
-  .stage{margin-top:64px}
-  .wall{inset:-10% -30% -6% -30%}
-  .folder{width:92%}
-}
+/* ------------------------------------------------------------ how */
+.how{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(32px,6vw,96px);align-items:start}
+.seq{list-style:none;margin:0;padding:0;counter-reset:s}
+.seq li{counter-increment:s;display:grid;grid-template-columns:2.2em 1fr;padding:16px 0;border-top:1px solid var(--rule)}
+.seq li:last-child{border-bottom:1px solid var(--rule)}
+.seq li::before{content:counter(s) ".";font-weight:700;font-variant-numeric:tabular-nums}
+.seq b{font-weight:650}
+.log{margin:0;border-radius:12px;background:var(--screen);color:#e8e8e8;font:400 .9rem/1.95 var(--mono);padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
+.log .d{color:var(--screen-dim)}
+.log .p{color:var(--green)}
+.log .m{color:#f28b7d}
+.log-note{font-size:.92rem;color:var(--slate);margin-top:12px}
+@media (max-width:900px){.how{grid-template-columns:minmax(0,1fr)}}
 
-/* ---------------------------------------------------------------- steps */
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(20px,3vw,40px);margin-top:56px;counter-reset:s}
-.step{border-top:2px solid var(--graphite);padding-top:20px}
-.step .n{font:700 .95rem var(--mono);display:block;margin-bottom:14px}
-.step h3{margin-bottom:8px;font-size:1.25rem}
-.step p{color:#3b404a;font-size:1rem}
-.after{margin-top:64px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:start}
-.diff{font:400 .9rem/1.9 var(--mono);background:var(--paper);border-radius:14px;padding:20px 22px;box-shadow:0 0 0 1px rgba(18,38,58,.06)}
-.diff span{display:block}
-.diff .p{color:#1f7a4d}.diff .m{color:var(--brick)}.diff .s{color:var(--slate)}
-@media (max-width:820px){.steps,.after{grid-template-columns:1fr}}
-
-/* ---------------------------------------------------------------- the file */
-.file-sec{background:var(--graphite);color:#e9ecf1;border-radius:clamp(0px,3vw,36px);margin-inline:clamp(0px,2vw,24px)}
-.file-sec h2{color:#fff}
-.file-sec .lead{color:#c3c8d2}
-.file-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,80px);align-items:start}
-.sheet{background:#25282f;border-radius:18px;padding:clamp(18px,2.4vw,28px);box-shadow:0 0 0 1px rgba(255,255,255,.06) inset}
-.sheet .top{display:grid;grid-template-columns:clamp(96px,14vw,150px) 1fr;gap:clamp(16px,2vw,26px);align-items:end}
-.sheet .top svg{width:100%;height:auto;border-radius:10px;display:block;box-shadow:0 18px 40px -18px #000}
-.sheet .name{font:400 .82rem var(--mono);color:#aab0bc;overflow-wrap:anywhere}
-.sheet .title{font:760 clamp(1.4rem,2.4vw,2rem)/1.05 var(--sans);font-variation-settings:var(--wide);margin:6px 0 4px;color:#fff}
-.sheet dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:22px 0 0;font-size:.95rem}
-.sheet dt{color:#8e95a3}
-.sheet dd{margin:0;color:#e9ecf1}
-.toggles{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0 16px}
-.tg{display:inline-flex;align-items:center;gap:10px;background:transparent;border:1px solid #3b3f48;color:#e9ecf1;border-radius:999px;padding:8px 14px 8px 10px;font:500 .95rem var(--sans);cursor:pointer;transition:border-color .25s,background .25s}
-.tg .sw{width:30px;height:18px;border-radius:999px;background:#3b3f48;position:relative;transition:background .3s var(--ease)}
-.tg .sw::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .3s var(--ease)}
-.tg[aria-pressed="true"]{border-color:#5b6170}
-.tg[aria-pressed="true"] .sw{background:var(--sky)}
-.tg[aria-pressed="true"] .sw::after{transform:translateX(12px)}
-.lyrics{position:relative;height:168px;overflow:hidden;border-radius:12px;background:#1f2228;transition:height .5s var(--ease),opacity .4s}
-.lyrics .lines{-webkit-mask-image:linear-gradient(transparent,#000 24%,#000 72%,transparent);mask-image:linear-gradient(transparent,#000 24%,#000 72%,transparent)}
-.lyrics.off{height:46px}
-.lyrics .lines{padding:16px 18px;font-size:1.02rem;line-height:1.75;color:#cfd4dd;transition:transform .6s var(--ease)}
+/* ------------------------------------------------------------ the file */
+.file-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(32px,6vw,96px);align-items:start}
+.file-grid>.text{order:2}
+.sheet{background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:clamp(18px,2.6vw,30px)}
+.sheet .top{display:grid;grid-template-columns:clamp(92px,12vw,132px) minmax(0,1fr);gap:clamp(16px,2vw,24px);align-items:end}
+.sheet .top svg{display:block;width:100%;height:auto;border-radius:6px}
+.sheet .fname{font:400 .84rem var(--mono);color:var(--slate);overflow-wrap:anywhere}
+.sheet .title{font:700 clamp(1.45rem,2.4vw,2rem)/1.05 var(--sans);font-variation-settings:"wdth" 88;letter-spacing:-.02em;margin:6px 0 4px}
+.sheet .artist{color:var(--slate)}
+.tags{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 20px;margin:24px 0 0;padding-top:18px;border-top:1px solid var(--rule-soft);font-size:.97rem}
+.tags dt{color:var(--slate)}
+.tags dd{margin:0}
+.switches{display:flex;flex-wrap:wrap;gap:8px 22px;margin:22px 0 16px}
+.sw{display:inline-flex;align-items:center;gap:11px;min-height:44px;background:none;border:0;padding:0;font:500 1rem var(--sans);color:var(--ink);cursor:pointer}
+.sw i{width:38px;height:22px;border-radius:999px;background:#c5cbd4;position:relative;transition:background .3s var(--ease);flex:none}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .3s var(--ease)}
+.sw[aria-checked="true"] i{background:var(--blue)}
+.sw[aria-checked="true"] i::after{transform:translateX(16px)}
+/* what a car stereo or player shows */
+.player{border-radius:10px;background:var(--screen);color:#fff;padding:6px 0 16px;overflow:hidden}
+.lyrics{position:relative;height:150px;overflow:hidden;transition:height .5s var(--ease)}
+.lyrics .lines{padding:14px 20px;font-size:1.02rem;line-height:1.75;color:#7d7f85;transition:transform .6s var(--ease),opacity .3s;-webkit-mask-image:linear-gradient(transparent,#000 26%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 26%,#000 70%,transparent)}
 .lyrics .lines span{display:block;transition:color .4s}
 .lyrics .lines span.on{color:#fff}
-.lyrics .none{position:absolute;inset:0;display:flex;align-items:center;padding:0 18px;color:#8e95a3;font-size:.95rem;opacity:0;transition:opacity .3s}
+.lyrics .none{position:absolute;inset:0;display:flex;align-items:center;padding:0 20px;color:var(--screen-dim);font-size:.95rem;opacity:0;transition:opacity .3s}
+.lyrics.off{height:52px}
 .lyrics.off .lines{opacity:0}
 .lyrics.off .none{opacity:1}
-.wave{margin-top:14px;display:flex;align-items:center;gap:2px;height:70px}
-.wave i{flex:1;background:linear-gradient(var(--apricot),var(--brick));border-radius:2px;transition:transform .7s var(--ease);transform-origin:center}
-.wave.level i{transform:scaleY(.72)}
-.wave-note{display:flex;justify-content:space-between;font:400 .8rem var(--mono);color:#8e95a3;margin-top:8px}
-.file-points{margin-top:30px;display:grid;gap:18px}
-.file-points div{border-left:2px solid #3b3f48;padding-left:16px}
-.file-points b{color:#fff;font-weight:650}
-.file-points p{margin:2px 0 0;color:#b6bcc7;font-size:.98rem}
-@media (max-width:900px){.file-grid{grid-template-columns:1fr}}
+.wave{display:flex;align-items:center;gap:2px;height:56px;margin:8px 20px 0}
+.wave i{flex:1;background:var(--apricot);border-radius:1px;transition:transform .7s var(--ease)}
+.wave.level i{transform:scaleY(.7)}
+.wave-note{display:flex;justify-content:space-between;margin:8px 20px 0;font-size:.85rem;color:var(--screen-dim);font-variant-numeric:tabular-nums}
+.points{margin:28px 0 0;display:grid;gap:0}
+.points div{padding:16px 0;border-top:1px solid var(--rule)}
+.points dt{font-weight:650}
+.points dd{margin:3px 0 0;color:var(--slate)}
+@media (max-width:900px){.file-grid{grid-template-columns:minmax(0,1fr)}.file-grid>.text{order:0}}
 
-/* ---------------------------------------------------------------- the stick */
-.stick-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,5vw,80px);align-items:center}
-.desk{position:relative;background:var(--paper);border-radius:22px;padding:clamp(22px,3vw,36px);box-shadow:0 0 0 1px rgba(18,38,58,.06),0 30px 60px -36px rgba(18,38,58,.45)}
-.ports{display:flex;align-items:center;gap:0;height:96px}
-.laptop{flex:0 0 38%;height:72px;border-radius:12px 0 0 12px;background:linear-gradient(180deg,#dfe3ea,#c9ced7);position:relative}
-.laptop::after{content:"";position:absolute;right:0;top:26px;width:10px;height:20px;background:#3a3f48;border-radius:2px 0 0 2px}
-.usb{display:flex;align-items:center;transform:translateX(70px);transition:transform .9s var(--ease)}
-.usb .plug{width:34px;height:16px;background:linear-gradient(#cfd4dc,#aeb5c0);border-radius:2px 0 0 2px;margin-right:-1px}
-.usb .body{width:150px;height:46px;border-radius:8px 14px 14px 8px;background:linear-gradient(135deg,var(--plum),#7d3fae);display:flex;align-items:center;padding-left:16px;color:#fff;font:700 .78rem var(--mono);letter-spacing:.04em;box-shadow:0 14px 26px -14px rgba(91,42,134,.8)}
+/* ------------------------------------------------------------ the stick */
+.desk{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto;gap:24px clamp(24px,4vw,56px);align-items:center;background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:clamp(20px,3vw,36px)}
+.ports{display:flex;align-items:center;height:80px;overflow:hidden}
+.laptop{flex:0 0 42%;height:64px;border-radius:10px 0 0 10px;background:#d9dee5;position:relative}
+.laptop::after{content:"";position:absolute;right:0;top:22px;width:10px;height:20px;background:#3a3f48;border-radius:2px 0 0 2px}
+.usb{display:flex;align-items:center;transform:translateX(64px);transition:transform .9s var(--ease)}
+.usb .plug{width:30px;height:15px;background:#b8bec8;margin-right:-1px}
+.usb .body{width:132px;height:44px;border-radius:7px 13px 13px 7px;background:var(--plum);display:flex;align-items:center;padding-left:15px;color:#fff;font:700 .8rem var(--sans);letter-spacing:.02em}
 .desk.in .usb{transform:translateX(-8px)}
-.desk .led{width:8px;height:8px;border-radius:50%;background:#d0d5dd;margin-left:auto;margin-right:16px;transition:background .3s}
+.led{width:8px;height:8px;border-radius:50%;background:#8a6aa8;margin-left:auto;margin-right:15px;transition:background .3s}
 .desk.busy .led{background:var(--butter);animation:blink .5s steps(2) infinite}
-.desk.done .led{background:#33d17a}
+.desk.done .led{background:var(--green)}
 @keyframes blink{50%{opacity:.3}}
-.copying{margin-top:22px;font:400 .86rem/1.7 var(--mono)}
-.copying .count{font:800 clamp(2.4rem,5vw,3.6rem)/1 var(--sans);font-variation-settings:var(--wide);letter-spacing:-.02em;display:block;margin-bottom:6px}
-.copying .msg{color:var(--slate);min-height:1.7em}
-.copying .ticker{height:1.7em;overflow:hidden;color:var(--slate)}
-.desk .btn{margin-top:22px}
-@media (max-width:820px){.stick-grid{grid-template-columns:1fr}.usb .body{width:120px}}
+.readout{min-height:5.4em;font-variant-numeric:tabular-nums}
+.readout .count{display:block;font:700 clamp(2rem,4vw,2.8rem)/1 var(--sans);font-variation-settings:"wdth" 88;letter-spacing:-.02em;margin-bottom:6px}
+.readout .msg{color:var(--slate)}
+.readout .ticker{color:var(--slate);height:1.6em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media (max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}.desk .btn{justify-self:start}}
 
-/* ---------------------------------------------------------------- services */
-.svcs{margin-top:48px;border-top:1px solid var(--hair)}
-.svc{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;padding:22px 0;border-bottom:1px solid var(--hair);align-items:baseline}
-.svc b{font:700 clamp(1.35rem,2.6vw,2.1rem)/1.1 var(--sans);font-variation-settings:var(--wide);letter-spacing:-.015em}
-.svc span{color:var(--slate)}
-@media (max-width:640px){.svc{grid-template-columns:1fr;gap:4px}}
+/* ------------------------------------------------------------ services and memory */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(48px,7vw,112px);align-items:start}
+.svcs{margin:28px 0 0}
+.svcs div{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:4px 20px;padding:13px 0;border-top:1px solid var(--rule)}
+.svcs div:last-child{border-bottom:1px solid var(--rule)}
+.svcs dt{font-weight:650}
+.svcs dd{margin:0;color:var(--slate)}
+.chart{margin:28px 0 14px;padding:22px 22px 8px;background:var(--card);border:1px solid var(--rule);border-radius:14px}
+.chart .row{margin-bottom:18px}
+.chart .name{display:block;font-size:.95rem;margin-bottom:6px}
+.chart .track{position:relative;height:18px;margin-right:5.2em}
+.chart .bar-m{height:100%;width:var(--w);min-width:3px;background:#7b8290;border-radius:0 4px 4px 0}
+.chart .row.us .bar-m{background:var(--blue)}
+.chart .val{position:absolute;top:50%;left:calc(var(--w) + 10px);transform:translateY(-50%);font-size:.92rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chart-note{font-size:.92rem;color:var(--slate)}
+@media (max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:420px){.svcs div{grid-template-columns:minmax(0,1fr)}}
 
-/* ---------------------------------------------------------------- memory */
-.mem{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(32px,5vw,80px);align-items:end}
-.big{font:800 clamp(5rem,15vw,12.5rem)/.85 var(--sans);font-variation-settings:var(--wide);letter-spacing:-.045em;background:linear-gradient(100deg,var(--night) 10%,var(--sky) 55%,var(--apricot) 95%);-webkit-background-clip:text;background-clip:text;color:transparent;display:block}
-.big small{font-size:.32em;letter-spacing:-.01em}
-.rows{display:grid;gap:0;border-top:1px solid var(--hair);margin-top:28px}
-.rows div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--hair)}
-.rows span{color:var(--slate)}
-.rows b{font:400 .95rem var(--mono)}
-@media (max-width:820px){.mem{grid-template-columns:1fr}}
-
-/* ---------------------------------------------------------------- terminal */
-.term-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,80px);align-items:start}
-.cmds{background:var(--screen);color:#e6e6e6;border-radius:16px;padding:22px 24px;font:400 .86rem/1.9 var(--mono);overflow-x:auto;white-space:pre;margin:0}
+/* ------------------------------------------------------------ everywhere */
+.shots{display:grid;grid-template-columns:minmax(0,10fr) minmax(0,3.2fr);gap:clamp(16px,3vw,40px);align-items:end;margin-bottom:clamp(40px,5vw,64px)}
+.shots figure{margin:0}
+.shots img{display:block;width:100%;height:auto;border-radius:10px;background:var(--screen)}
+.shots .tall img{border-radius:18px}
+.shots figcaption{font-size:.9rem;color:var(--slate);margin-top:10px}
+.use{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,80px);align-items:start}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 18px;align-items:baseline}
+kbd{font:400 .84rem var(--mono);border:1px solid var(--rule);border-bottom-width:2px;border-radius:6px;padding:2px 8px;background:var(--card);white-space:nowrap}
+.cmds{margin:0;background:var(--screen);color:#e6e6e6;border-radius:12px;padding:20px 22px;font:400 .88rem/1.9 var(--mono);white-space:pre;overflow-x:auto}
 .cmds .d{color:var(--screen-dim)}
-.keys{margin-top:24px;display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:.98rem}
-.phone{display:block;width:min(250px,62%);height:auto;margin:-36px 8% 0 auto;position:relative;border-radius:28px;border:8px solid var(--graphite);box-shadow:0 30px 60px -30px rgba(18,38,58,.5)}
-kbd{font:400 .82rem var(--mono);border:1px solid var(--hair);border-bottom-width:2px;border-radius:6px;padding:2px 8px;background:var(--paper);white-space:nowrap}
-@media (max-width:900px){.term-grid{grid-template-columns:1fr}}
+@media (max-width:900px){.use{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.shots{grid-template-columns:minmax(0,1fr)}.shots .tall{width:52%}}
 
-/* ---------------------------------------------------------------- download */
-.dl{background:var(--paper);border-radius:clamp(0px,3vw,36px);margin-inline:clamp(0px,2vw,24px);box-shadow:0 0 0 1px rgba(18,38,58,.05)}
-.dl-top{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:end;justify-content:space-between;margin-bottom:44px}
-table{width:100%;border-collapse:collapse;font-size:.95rem}
-th,td{text-align:left;padding:14px 12px 14px 0;border-bottom:1px solid var(--hair);vertical-align:top}
-th{font-weight:600;color:var(--slate);font-size:.88rem}
+/* ------------------------------------------------------------ download */
+.dl-top{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:end;justify-content:space-between;margin-bottom:40px}
+.dl-top p{margin:16px 0 0}
+table{width:100%;border-collapse:collapse;font-size:.97rem}
+th,td{text-align:left;padding:14px 16px 14px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:650}
+th small{display:block;font-weight:400;color:var(--slate);font-size:.86rem;margin-top:2px}
 td:first-child{font-weight:650;white-space:nowrap}
-td a{font:400 .84rem var(--mono);text-decoration:none;border-bottom:1px solid var(--hair);transition:border-color .2s;word-break:break-all}
-td a:hover{border-bottom-color:var(--graphite)}
-.kinds{margin-top:36px;display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(16px,3vw,40px)}
-.kinds p{font-size:.98rem;color:#3b404a}
+td a{font:400 .86rem var(--mono);overflow-wrap:anywhere;text-decoration-color:var(--rule)}
+@media (hover:hover){td a:hover{text-decoration-color:var(--ink)}}
 @media (max-width:760px){
-  .kinds{grid-template-columns:1fr}
   table,thead,tbody,tr,th,td{display:block}
   thead{display:none}
-  tr{padding:14px 0;border-bottom:1px solid var(--hair)}
-  td{border:0;padding:3px 0}
-  td[data-k]::before{content:attr(data-k);display:block;font-size:.78rem;color:var(--slate)}
+  tr{padding:16px 0 8px;border-bottom:1px solid var(--rule)}
+  td{border:0;padding:0}
+  td:first-child{margin-bottom:4px}
+  td:empty{display:none}
+  td a{display:block;padding:8px 0 10px}
+  td[data-k]::before{content:attr(data-k);display:block;font:400 .82rem var(--sans);color:var(--slate);padding-top:4px}
 }
 
-footer{padding-block:56px 72px;color:var(--slate);font-size:.92rem}
-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between}
+footer{padding-block:48px max(64px, env(safe-area-inset-bottom));border-top:1px solid var(--rule-soft);color:var(--slate);font-size:.92rem}
+footer .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 40px}
 footer p{margin:0}
+@media (max-width:760px){footer .wrap{grid-template-columns:minmax(0,1fr)}}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
@@ -252,7 +247,7 @@ footer p{margin:0}
     <nav aria-label="Sections">
       <a href="#how">How it works</a>
       <a href="#file">The files</a>
-      <a href="#terminal">Terminal</a>
+      <a href="#everywhere">Terminal</a>
       <a class="keep" href="#download">Download</a>
       <a class="keep" href="https://github.com/fordpepper/mp3mkr">GitHub</a>
     </nav>
@@ -262,203 +257,188 @@ footer p{margin:0}
 <main id="top">
 
 <section class="hero">
-  <div class="wrap">
+  <div class="wrap hero-grid">
     <div>
-      <h1>Your playlists, as MP3 files.</h1>
-      <p class="lead">mp3mkr puts playlists from Apple Music, Spotify, YouTube Music, Deezer, SoundCloud and TIDAL into a folder as tagged MP3s, and keeps them up to date. For MP3 players, car stereos and phones.</p>
-      <div class="ctas">
-        <a class="btn main" id="get" href="#download">Download</a>
-        <a class="btn soft" href="#how">How it works</a>
-      </div>
-      <p class="fine">Free and open source. One file to start, no account.</p>
+      <h1>Your playlists, as&nbsp;MP3&nbsp;files</h1>
+      <p class="lead">mp3mkr copies playlists from Apple Music, Spotify, YouTube Music, Deezer, SoundCloud and TIDAL into a folder of tagged MP3s, and keeps that folder up to date. For MP3 players, car stereos and phones.</p>
+      <div class="ctas"><a class="btn" id="get" href="#download">Download</a><a class="alt" href="#download">Other systems</a></div>
     </div>
-
-    <div class="stage" aria-label="The mp3mkr screen syncing a playlist">
-      <div class="glow" aria-hidden="true"><div class="wall" id="wall-glow"></div></div>
-      <div class="wall crisp" id="wall" aria-hidden="true"></div>
-      <div class="window">
-        <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="screen" aria-label="The mp3mkr screen with three playlists and the check &amp; sync button">
 <pre class="scr" id="scr" aria-live="polite"></pre>
-      </div>
-      <div class="folder">
-        <div class="path"><span>~/Music/Top Songs</span><span id="fcount">76 songs</span></div>
-        <ul class="files" id="files"></ul>
-      </div>
     </div>
+  </div>
+  <div class="folder" aria-label="The playlist's folder">
+    <div class="wrap folder-top"><code>~/Music/Top Songs</code><span id="fcount">76 of 79 songs</span></div>
+    <ul class="shelf" id="shelf"></ul>
   </div>
 </section>
 
 <section id="how">
-  <div class="wrap">
-    <h2>Add a playlist once. Then one button.</h2>
-    <div class="steps">
-      <div class="step"><span class="n">1</span><h3>Start mp3mkr</h3><p>Download one file and open it. It opens in your browser, or in the terminal if you prefer that. Everything it needs comes with it.</p></div>
-      <div class="step"><span class="n">2</span><h3>Paste a playlist link</h3><p>Copy the link of a playlist from the app you listen with and paste it. The songs go into a folder of their own in your music folder.</p></div>
-      <div class="step"><span class="n">3</span><h3>Press check &amp; sync</h3><p>It looks at every playlist, downloads what is new and takes away what is gone. That is the whole routine, also on a schedule while you do something else.</p></div>
+  <div class="wrap how">
+    <div>
+      <div class="head"><h2>Paste a link once, then press check &amp; sync</h2></div>
+      <ol class="seq">
+        <li><span><b>Download mp3mkr and open it.</b> It opens in your browser, or in the terminal if you start it there. Everything it needs comes with it.</span></li>
+        <li><span><b>Paste a playlist link.</b> Its songs get a folder of their own in your music folder.</span></li>
+        <li><span><b>Press check &amp; sync.</b> It looks at every playlist, downloads what is new and removes what is gone. It can do this on a schedule, too.</span></li>
+      </ol>
     </div>
-    <div class="after">
-      <div>
-        <p class="lead">Each song is found on YouTube as the artist's own studio version: explicit when there is one, never a live, karaoke or cover version. SoundCloud songs come straight from SoundCloud.</p>
-        <p class="quiet">A song that is in a playlist twice is in the folder twice, so the count matches the app. Songs taken off a playlist leave the folder too, unless you choose to keep them.</p>
-      </div>
-      <div class="diff" aria-label="What a check and sync changed">
-<span class="s">Top Songs: 3 new, 1 removed</span>
-<span class="p">+ The Lanterns - Neon River.mp3</span>
-<span class="p">+ Mira Holt - Golden Skyline.mp3</span>
-<span class="p">+ Nova Parade - Velvet Radio.mp3</span>
-<span class="m">− Kasimir - Paper Lights.mp3</span>
-<span class="s">Road trip, Rock classics: up to date</span>
-      </div>
+    <div>
+<pre class="log" aria-label="What one check and sync changed"><span class="d">Top Songs: 3 new, 1 removed</span>
+<span class="p">+ The Lanterns - Neon River</span>
+<span class="p">+ Mira Holt - Golden Skyline</span>
+<span class="p">+ Nova Parade - Velvet Radio</span>
+<span class="m">− Kasimir - Paper Lights</span>
+<span class="d">Road trip: up to date</span>
+<span class="d">Rock classics: up to date</span></pre>
+      <p class="log-note">What one press of check &amp; sync changed.</p>
+      <p style="margin-top:32px">Each song is found on YouTube as the artist's studio version: explicit when there is one, never live, karaoke or a cover. SoundCloud songs come from SoundCloud.</p>
+      <p class="quiet">A song that is in a playlist twice is in the folder twice, so the count matches the app. Songs taken off a playlist leave the folder, unless you choose to keep them.</p>
     </div>
   </div>
 </section>
 
-<section class="file-sec" id="file">
+<section id="file">
   <div class="wrap file-grid">
-    <div>
-      <h2>Everything a player shows is in the file.</h2>
-      <p class="lead" style="margin-top:22px">Title, artist, album, track number, year, genre and the cover the service shows for that very song. The words too, if you want them.</p>
-      <div class="file-points">
-        <div><b>Lyrics</b><p>With lyrics on, the words of each song go into its MP3, where car stereos and players can show them. They come from LRCLIB.</p></div>
-        <div><b>Same volume</b><p>Turns loud songs down, so one doesn't blast after another. The MP3 is changed without being made anew, so turning it off puts every song back exactly as it was.</p></div>
-        <div><b>320 kbit/s</b><p>Or 192 and 128 for small players. File names as Title, Artist - Title or 01 Title.</p></div>
-      </div>
-    </div>
     <div class="sheet">
       <div class="top">
         <div id="sheet-cover"></div>
         <div>
-          <div class="name">The Lanterns - Neon River.mp3</div>
+          <div class="fname">Neon River.mp3</div>
           <div class="title">Neon River</div>
-          <div style="color:#c3c8d2">The Lanterns</div>
+          <div class="artist">The Lanterns</div>
         </div>
       </div>
-      <dl>
+      <dl class="tags">
         <dt>Album</dt><dd>Night Mirrors</dd>
         <dt>Track</dt><dd>3 of 11</dd>
         <dt>Year</dt><dd>2024</dd>
         <dt>Genre</dt><dd>Indie Pop</dd>
       </dl>
-      <div class="toggles">
-        <button class="tg" id="t-lyrics" aria-pressed="true"><span class="sw"></span>Lyrics</button>
-        <button class="tg" id="t-level" aria-pressed="false"><span class="sw"></span>Same volume</button>
+      <div class="switches">
+        <button class="sw" id="t-lyrics" role="switch" aria-checked="true"><i></i>Lyrics</button>
+        <button class="sw" id="t-level" role="switch" aria-checked="false"><i></i>Same volume</button>
       </div>
-      <div class="lyrics" id="lyrics">
-        <div class="lines" id="lines">
-          <span>Down where the water holds the light</span>
-          <span>the signs keep humming through the night</span>
-          <span>we were a station, you and I</span>
-          <span>a song left playing, passing by</span>
-          <span>so let the neon river run</span>
-          <span>until the morning, till it's done</span>
-          <span>and every word you didn't say</span>
-          <span>is on the tape, is on its way</span>
+      <div class="player">
+        <div class="lyrics" id="lyrics">
+          <div class="lines" id="lines">
+            <span>Down where the water holds the light</span>
+            <span>the signs keep humming through the night</span>
+            <span>we were a station, you and I</span>
+            <span>a song left playing, passing by</span>
+            <span>so let the neon river run</span>
+            <span>until the morning, till it's done</span>
+            <span>and every word you didn't say</span>
+            <span>is on the tape, is on its way</span>
+          </div>
+          <div class="none">No lyrics in this file</div>
         </div>
-        <div class="none">No lyrics in this file</div>
+        <div class="wave" id="wave" aria-hidden="true"></div>
+        <div class="wave-note"><span id="wave-l">As loud as it came</span><span>3:12</span></div>
       </div>
-      <div class="wave" id="wave" aria-hidden="true"></div>
-      <div class="wave-note"><span id="wave-l">as loud as it came</span><span>3:12</span></div>
+    </div>
+    <div class="text">
+      <h2>What each file holds</h2>
+      <p class="lead" style="margin-top:18px">Title, artist, album, track number, year, genre and the cover the service shows for that song. Car stereos and players read these, so every song shows up with its name and picture.</p>
+      <dl class="points">
+        <div><dt>Lyrics</dt><dd>With lyrics on, the words go into the MP3, where players can show them. They come from LRCLIB.</dd></div>
+        <div><dt>Same volume</dt><dd>Turns loud songs down so one doesn't blast after another. Turning it off puts every song back as it was.</dd></div>
+        <div><dt>Quality</dt><dd>320 kbit/s, or 192 and 128 for small players.</dd></div>
+        <div><dt>File names</dt><dd>Title, Artist - Title, or 01 Title.</dd></div>
+      </dl>
     </div>
   </div>
 </section>
 
 <section id="stick">
-  <div class="wrap stick-grid">
-    <div>
-      <h2>Plug in the stick. The songs go on it.</h2>
-      <p class="lead" style="margin-top:22px">Pick a folder on a USB stick or MP3 player under <i>copy to</i>. Whenever it is plugged in, the new songs are copied to it and the ones that are gone come off.</p>
-      <p class="quiet">Only files mp3mkr put there are ever touched. Your own files on the stick stay where they are.</p>
+  <div class="wrap">
+    <div class="head">
+      <h2>Songs go onto your USB stick when you plug it in</h2>
+      <p class="lead">Choose a folder on a USB stick or MP3 player under <i>copy to</i>. Each time it is plugged in, new songs are copied over and songs that are gone are taken off. mp3mkr only touches files it put there.</p>
     </div>
     <div class="desk" id="desk">
-      <div class="ports">
-        <div class="laptop" aria-hidden="true"></div>
-        <div class="usb" aria-hidden="true"><div class="plug"></div><div class="body">CAR<span class="led"></span></div></div>
+      <div class="ports" aria-hidden="true">
+        <div class="laptop"></div>
+        <div class="usb"><div class="plug"></div><div class="body">CAR<span class="led"></span></div></div>
       </div>
-      <div class="copying" aria-live="polite">
-        <span class="count" id="cnt">0</span>
-        <div class="msg" id="cmsg">songs on the stick</div>
+      <div class="readout" aria-live="polite">
+        <span class="count" id="cnt">0 songs</span>
+        <div class="msg" id="cmsg">on the stick</div>
         <div class="ticker" id="tick"></div>
       </div>
-      <button class="btn main" id="plug">Plug it in</button>
+      <button class="btn" id="plug">Plug it in</button>
     </div>
   </div>
 </section>
 
-<section id="services" style="padding-top:0">
-  <div class="wrap">
-    <h2>Where the playlists come from.</h2>
-    <div class="svcs">
-      <div class="svc"><b>Apple Music</b><span>Playlists, also your own when they are shared.</span></div>
-      <div class="svc"><b>Spotify</b><span>Playlists and albums.</span></div>
-      <div class="svc"><b>YouTube Music</b><span>Playlists of YouTube Music and of YouTube.</span></div>
-      <div class="svc"><b>Deezer</b><span>Playlists and albums.</span></div>
-      <div class="svc"><b>SoundCloud</b><span>Sets and songs, downloaded from SoundCloud itself.</span></div>
-      <div class="svc"><b>TIDAL</b><span>Playlists and albums. TIDAL shares the first 50 songs of a playlist.</span></div>
-    </div>
-  </div>
-</section>
-
-<section id="light" style="padding-top:0">
-  <div class="wrap mem">
+<section id="services">
+  <div class="wrap pair">
     <div>
-      <span class="big">0.2<small> MB</small></span>
+      <h2>Six services</h2>
+      <dl class="svcs">
+        <div><dt>Apple Music</dt><dd>Playlists, your own too once they are shared.</dd></div>
+        <div><dt>Spotify</dt><dd>Playlists and albums.</dd></div>
+        <div><dt>YouTube Music</dt><dd>Playlists from YouTube Music and YouTube.</dd></div>
+        <div><dt>Deezer</dt><dd>Playlists and albums.</dd></div>
+        <div><dt>SoundCloud</dt><dd>Sets and songs, downloaded from SoundCloud.</dd></div>
+        <div><dt>TIDAL</dt><dd>Playlists and albums. TIDAL only shares the first 50 songs of a playlist.</dd></div>
+      </dl>
     </div>
     <div>
-      <h2 style="max-width:18ch">Waiting costs next to nothing.</h2>
-      <p style="margin-top:20px">Between checks, mp3mkr on Linux keeps only what it needs to notice that something happened: a check that is due, the page being opened, a key, the stick being plugged in. Then it is all back in a few milliseconds.</p>
-      <div class="rows">
-        <div><span>While it waits</span><b>216 kB</b></div>
-        <div><span>An empty Rust program</span><b>360 kB</b></div>
-        <div><span>With the screen open</span><b>about 4 MB</b></div>
+      <h2>Less than 1 MB while it waits</h2>
+      <div class="chart" role="list" aria-label="Memory in use, drawn to scale">
+        <div class="row us" role="listitem" style="--w:5.27%"><span class="name">mp3mkr waiting for the next check</span><div class="track"><div class="bar-m"></div><span class="val">216 kB</span></div></div>
+        <div class="row" role="listitem" style="--w:8.79%"><span class="name">An empty Rust program that only sleeps</span><div class="track"><div class="bar-m"></div><span class="val">360 kB</span></div></div>
+        <div class="row" role="listitem" style="--w:100%"><span class="name">mp3mkr with its screen in use</span><div class="track"><div class="bar-m"></div><span class="val">4.1 MB</span></div></div>
       </div>
+      <p class="chart-note">On Linux, mp3mkr gives back almost all its memory between checks and keeps only what it needs to notice a check that is due, the page being opened, a key or the stick. It is back in a few milliseconds. On macOS and Windows it waits with about 3 MB.</p>
     </div>
   </div>
 </section>
 
-<section id="terminal" style="padding-top:0">
-  <div class="wrap term-grid">
-    <div>
-      <h2>At home in the terminal.</h2>
-      <p class="lead" style="margin-top:22px">The page in the browser is the terminal version's own screen. It works the same with the keyboard, and with clicks and taps.</p>
+<section id="everywhere">
+  <div class="wrap">
+    <div class="head">
+      <h2>In the browser, in a terminal, on a phone</h2>
+      <p class="lead">The page in the browser is the terminal version's own screen, so both work the same way: with the keyboard, or with clicks and taps.</p>
+    </div>
+    <div class="shots">
+      <figure class="wide"><img src="screenshot.jpg" width="1100" height="760" loading="lazy" alt="A playlist's page in mp3mkr: 76 of 79 songs downloaded, the check &amp; sync button, and the list of songs"><figcaption>A playlist's page, in the browser</figcaption></figure>
+      <figure class="tall"><img src="phone.jpg" width="780" height="1688" loading="lazy" alt="mp3mkr on a phone: the check &amp; sync button and three playlists"><figcaption>On a phone</figcaption></figure>
+    </div>
+    <div class="use">
       <div class="keys">
         <kbd>Enter</kbd><span>check &amp; sync, open a playlist, run what is chosen</span>
         <kbd>Tab</kbd><span>the next row</span>
         <kbd>← →</kbd><span>change a setting</span>
         <kbd>Esc</kbd><span>back to the first page</span>
       </div>
-    </div>
-    <div>
-<pre class="cmds"><span class="d"># playlists and whether they are up to date</span>
+<pre class="cmds"><span class="d"># every playlist and its state</span>
 mp3mkr list
-<span class="d"># add a playlist and download it</span>
-mp3mkr add https://www.deezer.com/playlist/… -sync
-<span class="d"># download what is new everywhere</span>
+<span class="d"># add a playlist, then download it</span>
+mp3mkr add https://… -sync
+<span class="d"># download what is new</span>
 mp3mkr sync all
-<span class="d"># which version of each song it would get</span>
-mp3mkr preview https://open.spotify.com/playlist/…
-<span class="d"># a home server, with a QR code for the phone</span>
+<span class="d"># home server, QR code for phones</span>
 mp3mkr-linux-server</pre>
-      <img class="phone" src="phone.jpg" width="390" height="844" loading="lazy" alt="mp3mkr's page on a phone: the check &amp; sync button, three playlists, and the folder they go to">
     </div>
   </div>
 </section>
 
-<section class="dl" id="download">
+<section id="download">
   <div class="wrap">
     <div class="dl-top">
-      <h2>Download</h2>
-      <div class="ctas"><a class="btn main" id="get2" href="https://github.com/fordpepper/mp3mkr/releases/latest">Latest release</a></div>
+      <div>
+        <h2>Download</h2>
+        <p class="quiet">Free and open source. Linux on x64 PCs, macOS on Apple Silicon, Windows on x64 PCs, Android 8 and newer.</p>
+      </div>
+      <a class="btn" id="get2" href="https://github.com/fordpepper/mp3mkr/releases/latest">Latest release</a>
     </div>
     <table>
-      <thead><tr><th>System</th><th>Web, everything built in</th><th>Web lite</th><th>Terminal lite</th></tr></thead>
+      <thead><tr><th>System</th><th>Web<small>Opens in the browser, everything built in (80 to 95 MB)</small></th><th>Web lite<small>The same in 2 to 4 MB, gets its tools when it starts</small></th><th>Terminal lite<small>Only the terminal, about 4 MB</small></th></tr></thead>
       <tbody id="dl-rows"></tbody>
     </table>
-    <div class="kinds">
-      <div><h3>Web</h3><p>Opens in the browser. yt-dlp, ffmpeg and the rest are inside, so it is big (80 to 95 MB) and needs no other downloads.</p></div>
-      <div><h3>Web lite</h3><p>The same in 2 to 4 MB. It gets the tools into the temp folder when it starts.</p></div>
-      <div><h3>Terminal lite</h3><p>Only the terminal, about 4 MB, with commands for scripts and servers. On Android everything is built in.</p></div>
-    </div>
-    <p class="quiet" style="margin-top:28px">Linux on x64 PCs, macOS on Apple Silicon (M1 and newer), Windows on x64 PCs, Android 8 and newer. New versions show up in mp3mkr itself, and it puts them in place when you choose to.</p>
+    <p class="quiet" style="margin-top:28px">New versions show up inside mp3mkr, and it puts them in place when you choose to. On Android everything is built in.</p>
   </div>
 </section>
 
@@ -467,7 +447,7 @@ mp3mkr-linux-server</pre>
 <footer>
   <div class="wrap">
     <p>mp3mkr is free and open source, <a href="https://github.com/fordpepper/mp3mkr">on GitHub</a>.</p>
-    <p>Downloading from YouTube may break YouTube's terms of service; use it for music you own or are allowed to copy.</p>
+    <p>Downloading from YouTube may break YouTube's terms of service. Use it for music you own or may copy.</p>
     <p>Fonts: Archivo and Adwaita Mono, SIL Open Font License.</p>
   </div>
 </footer>
@@ -476,11 +456,11 @@ mp3mkr-linux-server</pre>
 (() => {
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = s => document.querySelector(s);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 /* ---- covers, like the demo playlists' */
-const C = {night:'#12263a',sky:'#1793d1',apricot:'#f4a259',plum:'#5b2a86',brick:'#8c3b2b',butter:'#ffcf56',cream:'#fff3d6'};
+const C = {night:'#12263a', sky:'#1793d1', apricot:'#f4a259', plum:'#5b2a86', brick:'#8c3b2b', butter:'#ffcf56', cream:'#fff3d6'};
 function cover(kind, s = 0){
-  const r = (a,b) => a + ((s * 9301 + 49297) % 233280) / 233280 * (b - a);
   let g = '';
   if (kind === 0){ // rings
     g = `<rect width="100" height="100" fill="${C.night}"/>`;
@@ -499,129 +479,141 @@ function cover(kind, s = 0){
     g = `<rect width="100" height="100" fill="${C.night}"/>`;
     for (let k = 0; k < 6; k++) g += `<rect x="0" y="${12 + k*14}" width="100" height="6" fill="${[C.apricot, C.butter, C.sky][k % 3]}"/>`;
   }
-  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${g}</svg>`;
 }
-const wall = Array.from({length: 24}, (_, i) => cover((i * 5 + Math.floor(i / 6)) % 6, i)).join('');
-$('#wall').innerHTML = wall;
-$('#wall-glow').innerHTML = wall;
 $('#sheet-cover').innerHTML = cover(0);
+
+/* ---- the folder */
+const shelf = [['Ellen Voss', 'Electric Hearts', 3], ['Oakfield', 'Silver Garden', 4], ['Mira Holt', 'Quiet Garden', 1], ['Low Harbor', 'Night Radio', 5], ['June & The Tides', 'Broken Engine', 2], ['The Lanterns', 'Silver River', 0], ['Nova Parade', 'Silver Radio', 4], ['Oakfield', 'Distant Letters', 3], ['Ellen Voss', 'Summer Skyline', 1], ['Low Harbor', 'Velvet Hearts', 5]];
+const fresh = [['The Lanterns', 'Neon River', 0], ['Mira Holt', 'Golden Skyline', 1], ['Nova Parade', 'Velvet Radio', 2]];
+function tile(a, isNew){
+  const li = document.createElement('li');
+  li.className = 'tile' + (isNew ? ' in' : '');
+  li.innerHTML = `<div>${cover(a[2], a[1].length)}<b title="${esc(a[1])}.mp3">${isNew ? '<i class="dot" aria-label="new"></i>' : ''}${esc(a[1])}.mp3</b><span>${esc(a[0])}</span></div>`;
+  return li;
+}
+function resetShelf(){ const s = $('#shelf'); s.innerHTML = ''; shelf.forEach(a => s.append(tile(a))); $('#fcount').textContent = '76 of 79 songs'; }
 
 /* ---- the app's screen, as the terminal version draws it: as many columns as fit */
 let W = 58;
 const pad = (s, n) => s + ' '.repeat(Math.max(0, n - s.length));
 const center = s => ' '.repeat(Math.max(0, Math.floor((W - s.length) / 2))) + s;
-// long lines go on two, like on a narrow terminal
-const wrap = s => { const out = []; let l = ''; for (const w of s.split(' ')) { if (l && (l + ' ' + w).length > W - 4) { out.push(l); l = w; } else l = l ? l + ' ' + w : w; } out.push(l); return out.map(center).join('\n'); };
+// a line too long for the screen goes on two of about the same length, like in the app
+const wrap = (s, sep = ' ') => {
+  if (s.length <= W - 2) return center(s);
+  const p = s.split(sep); let best = 1, len = Infinity;
+  for (let k = 1; k < p.length; k++){ const m = Math.max(p.slice(0, k).join(sep).length, p.slice(k).join(sep).length); if (m < len){ len = m; best = k; } }
+  return center(p.slice(0, best).join(sep)) + '\n' + center(p.slice(best).join(sep));
+};
 function columns(){
   const pre = $('#scr'), t = document.createElement('span');
   t.textContent = 'x'.repeat(20); t.style.visibility = 'hidden'; pre.append(t);
   const cw = t.getBoundingClientRect().width / 20; t.remove();
-  W = Math.max(40, Math.min(70, Math.floor(pre.clientWidth / cw) - 1));
+  W = Math.max(40, Math.min(66, Math.floor(pre.parentNode.clientWidth / cw) - 2));
+  pre.style.width = W * cw + 'px'; // the screen's columns sit in the middle of the window
 }
-const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const BOX = {'─': 'h', '│': 'l', '╭': 'tl', '╮': 'tr', '╰': 'bl', '╯': 'br'};
 const box = s => [...s].map(c => BOX[c] ? `<span class="x ${BOX[c]}"></span>` : c).join('');
 const lists = [['Top Songs', '79 songs', '3 new'], ['Road trip', '42 songs', 'up to date'], ['Rock classics', '118 songs', 'up to date']];
-let st = {btn: 'check & sync', press: false, status: lists.map(l => l[2]), hint: 'looks at every playlist, downloads what is new and removes what is gone', help: 'enter checks and syncs · tab moves · ctrl-c quits'};
+const first = {btn: 'check & sync', press: false, status: lists.map(l => l[2]), hint: 'looks at every playlist, downloads what is new and removes what is gone', help: 'enter checks and syncs · tab moves · ctrl-c quits'};
+let st = {...first};
 function draw(){
-  const inner = W - 6, name = Math.min(24, W - 27);
-  const lbl = st.btn, left = Math.floor((inner - lbl.length) / 2);
-  let o = '';
-  o += `<span class="b">${center('mp3mkr')}</span>\n\n`;
-  o += `<span class="bigbtn" role="button" tabindex="0" aria-label="${lbl}" id="bb"><span class="d">   ${box('╭' + '─'.repeat(inner) + '╮')}</span>\n`;
-  o += `<span class="d">   ${box('│')}</span>${' '.repeat(left)}<span class="lbl ${st.press ? 'r' : 'b'}">${esc(lbl)}</span>${' '.repeat(inner - left - lbl.length)}<span class="d">${box('│')}</span>\n`;
-  o += `<span class="d">   ${box('╰' + '─'.repeat(inner) + '╯')}</span></span>\n\n`;
+  const side = W < 50 ? 2 : 3, inner = W - 2 * side - 2, ind = ' '.repeat(side + 2);
+  const name = Math.max(14, Math.min(22, W - 2 * side - 24));
+  const lbl = st.btn, left = Math.floor((inner - lbl.length) / 2), s = ' '.repeat(side);
+  let o = `<span class="b">${center('mp3mkr')}</span>\n\n`;
+  o += `<span class="bigbtn" role="button" tabindex="0" aria-label="${lbl}" id="bb"><span class="d">${s}${box('╭' + '─'.repeat(inner) + '╮')}</span>\n`;
+  o += `<span class="d">${s}${box('│')}</span>${' '.repeat(left)}<span class="${st.press ? 'b' : 'r'}">${esc(lbl)}</span>${' '.repeat(inner - left - lbl.length)}<span class="d">${box('│')}</span>\n`;
+  o += `<span class="d">${s}${box('╰' + '─'.repeat(inner) + '╯')}</span></span>\n\n`;
   lists.forEach((l, i) => {
-    const s = st.status[i];
-    o += `     ${pad(l[0], name)}<span class="d">${pad(l[1], 11)}</span><span class="${/new|of/.test(s) ? '' : 'd'}">${esc(s)}</span>\n`;
+    const t = st.status[i];
+    o += `${ind}${pad(l[0], name)}<span class="d">${pad(l[1], 11)}</span><span class="${/new|of/.test(t) ? '' : 'd'}">${esc(t)}</span>\n`;
   });
-  o += `\n     <span class="d">songs   settings</span>\n\n`;
-  o += `     <span class="d">${pad('add', 15)}paste a playlist link</span>\n`;
-  o += `     <span class="d">${pad('path', 15)}</span>~/Music\n`;
-  o += `     <span class="d">${pad('own folder', 14)}</span><span class="r"> yes </span><span class="d">  no</span>\n\n`;
+  o += `\n${ind}<span class="d">songs   settings</span>\n\n`;
+  o += `${ind}<span class="d">${pad('add', 14)}paste a playlist link</span>\n`;
+  o += `${ind}<span class="d">${pad('path', 14)}</span>~/Music\n`;
+  o += `${ind}<span class="d">${pad('own folder', 13)}</span><span class="r"> yes </span><span class="d">  no</span>\n\n`;
   o += `<span class="d">${esc(wrap(st.hint))}</span>\n\n`;
-  o += `<span class="d">${esc(wrap(st.help))}</span>`;
+  o += `<span class="d">${esc(wrap(st.help, ' · '))}</span>`;
   $('#scr').innerHTML = o;
   const bb = $('#bb');
   bb.onclick = () => run();
   bb.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); } };
 }
 
-/* ---- the folder */
-const songs = [['The Lanterns', 'Neon River', 0, '8.4 MB'], ['Mira Holt', 'Golden Skyline', 1, '9.1 MB'], ['Nova Parade', 'Velvet Radio', 2, '7.8 MB']];
-const old = [['Ellen Voss', 'Electric Hearts', 3, '8.9 MB'], ['Oakfield', 'Silver Garden', 4, '8.2 MB']];
-function file(a, n){ const li = document.createElement('li'); li.innerHTML = `${cover(a[2], a[0].length)}<span>${esc(a[0] + ' - ' + a[1])}.mp3</span><span class="sz">${a[3]}</span>`; if (n) li.className = 'new'; return li; }
-function resetFolder(){ const f = $('#files'); f.innerHTML = ''; old.forEach(a => f.append(file(a))); $('#fcount').textContent = '76 songs'; }
-
+/* ---- the one thing that moves by itself: a check & sync, once, when the screen is in view */
 const wait = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
 let running = false, ran = false;
 async function run(){
   if (running) return;
   running = true;
-  if (ran) { st.status = lists.map(l => l[2]); resetFolder(); }
+  if (ran) { st = {...first}; resetShelf(); draw(); await wait(300); }
   ran = true;
-  st.press = true; draw(); await wait(260);
-  st.press = false; st.btn = 'pause'; st.status = ['checking', 'checking', 'checking']; st.hint = 'looking at 3 playlists'; st.help = 'enter pauses · tab moves · ctrl-c quits'; draw();
+  st.press = true; draw(); await wait(220);
+  st = {...st, press: false, btn: 'pause', status: ['checking', 'checking', 'checking'], hint: 'looking at 3 playlists', help: 'enter pauses · tab moves · ctrl-c quits'}; draw();
   await wait(900);
   st.status = ['3 new', 'up to date', 'up to date']; draw();
-  const f = $('#files');
-  for (let i = 0; i < songs.length; i++){
+  const s = $('#shelf');
+  for (let i = 0; i < fresh.length; i++){
     st.status[0] = `${i + 1} of 3 ` + '█'.repeat(i + 1) + '░'.repeat(2 - i);
-    st.hint = `${songs[i][0]} - ${songs[i][1]}`; draw();
-    await wait(700);
-    f.prepend(file(songs[i], true));
-    $('#fcount').textContent = `${77 + i} songs`;
-    await wait(250);
+    st.hint = `${fresh[i][0]} - ${fresh[i][1]}`; draw();
+    await wait(650);
+    s.prepend(tile(fresh[i], true));
+    $('#fcount').textContent = `${77 + i} of 79 songs`;
+    await wait(300);
   }
-  st.btn = 'check & sync'; st.status = ['up to date', 'up to date', 'up to date']; st.hint = '3 songs downloaded into ~/Music/Top Songs'; st.help = 'enter checks and syncs · tab moves · ctrl-c quits'; draw();
+  st = {...first, status: ['up to date', 'up to date', 'up to date'], hint: '3 songs downloaded into ~/Music/Top Songs'}; draw();
+  $('#fcount').textContent = '79 songs';
   running = false;
 }
-columns(); draw(); resetFolder();
-new ResizeObserver(() => { const w = W; columns(); if (w !== W) draw(); }).observe($('#scr'));
-// the one thing that moves by itself: a sync, once, when the screen is in view
-const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); setTimeout(run, reduce ? 0 : 900); } }, {threshold: .5});
+columns(); draw(); resetShelf();
+new ResizeObserver(() => { const w = W; columns(); if (w !== W) draw(); }).observe($('.screen'));
+const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); setTimeout(run, reduce ? 0 : 800); } }, {threshold: .6});
 io.observe($('#scr'));
 
 /* ---- lyrics and volume */
 const wave = $('#wave');
-for (let i = 0; i < 72; i++){ const h = .25 + Math.abs(Math.sin(i * .37) * .55 + Math.sin(i * 1.7) * .2); const b = document.createElement('i'); b.style.height = Math.min(100, h * 100) + '%'; wave.append(b); }
+for (let i = 0; i < 64; i++){ const h = .25 + Math.abs(Math.sin(i * .37) * .55 + Math.sin(i * 1.7) * .2); const b = document.createElement('i'); b.style.height = Math.min(100, h * 100) + '%'; wave.append(b); }
 const lines = [...document.querySelectorAll('#lines span')];
 let li = 0, lt;
 // the line being sung stays in the middle
-function sing(){ lines.forEach((s, i) => s.classList.toggle('on', i === li)); $('#lines').style.transform = `translateY(${62 - lines[li].offsetTop}px)`; li = (li + 1) % lines.length; }
-function startSing(){ clearInterval(lt); if (!reduce) lt = setInterval(sing, 2200); sing(); }
+function sing(){ lines.forEach((s, i) => s.classList.toggle('on', i === li)); $('#lines').style.transform = `translateY(${58 - lines[li].offsetTop}px)`; li = (li + 1) % lines.length; }
+function startSing(){ clearInterval(lt); if (!reduce) lt = setInterval(sing, 2400); sing(); }
 const tl = $('#t-lyrics'), tv = $('#t-level');
-tl.onclick = () => { const on = tl.getAttribute('aria-pressed') !== 'true'; tl.setAttribute('aria-pressed', on); $('#lyrics').classList.toggle('off', !on); on ? startSing() : clearInterval(lt); };
-tv.onclick = () => { const on = tv.getAttribute('aria-pressed') !== 'true'; tv.setAttribute('aria-pressed', on); wave.classList.toggle('level', on); $('#wave-l').textContent = on ? 'turned down 3 dB' : 'as loud as it came'; };
-const so = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { so.disconnect(); startSing(); } }); so.observe($('#lyrics'));
+const flip = b => { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); return on; };
+tl.onclick = () => { const on = flip(tl); $('#lyrics').classList.toggle('off', !on); on ? startSing() : clearInterval(lt); };
+tv.onclick = () => { const on = flip(tv); wave.classList.toggle('level', on); $('#wave-l').textContent = on ? 'Turned down 3 dB' : 'As loud as it came'; };
+// sings only while it can be seen
+new IntersectionObserver(es => { const seen = es.some(e => e.isIntersecting); if (seen && tl.getAttribute('aria-checked') === 'true') startSing(); else clearInterval(lt); }).observe($('#lyrics'));
 
 /* ---- the stick */
-const names = ['Neon River', 'Golden Skyline', 'Velvet Radio', 'Paper Lights', 'Electric Hearts', 'Silver Garden', 'Night Mirrors', 'Distant Motel', 'Quiet Engine', 'Crystal Letters', 'Summer Radio', 'Broken Skyline'];
+const names = ['Neon River', 'Golden Skyline', 'Velvet Radio', 'Paper Lights', 'Electric Hearts', 'Silver Garden', 'Night Mirrors', 'Distant Letters', 'Quiet Garden', 'Broken Engine', 'Summer Skyline', 'Night Radio'];
 const desk = $('#desk'), plug = $('#plug'), cnt = $('#cnt'), cmsg = $('#cmsg'), tick = $('#tick');
-let on = 0, busy = false;
+let onStick = 0, busy = false;
+const songsTxt = n => `${n} song${n === 1 ? '' : 's'}`;
 plug.onclick = async () => {
   if (busy) return;
-  if (desk.classList.contains('in')){ desk.className = 'desk'; plug.textContent = 'Plug it in again'; cmsg.textContent = 'songs on the stick'; tick.textContent = ''; return; }
+  if (desk.classList.contains('in')){ desk.className = 'desk'; plug.textContent = 'Plug it in again'; cmsg.textContent = 'on the stick'; tick.textContent = ''; return; }
   busy = true; desk.classList.add('in'); plug.textContent = 'Copying…';
   await wait(900);
   desk.classList.add('busy');
-  const add = on ? 3 : 239, from = on, t0 = performance.now(), dur = reduce ? 1 : (on ? 900 : 2400);
-  cmsg.textContent = on ? '3 new songs' : `${add} new songs`;
-  await new Promise(done => { const f = now => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); cnt.textContent = Math.round(from + add * e); tick.textContent = names[Math.floor(p * 40) % names.length] + '.mp3'; p < 1 ? requestAnimationFrame(f) : done(); }; requestAnimationFrame(f); });
-  on = from + add;
+  const add = onStick ? 3 : 239, from = onStick, t0 = performance.now(), dur = reduce ? 1 : (onStick ? 900 : 2400);
+  cmsg.textContent = `copying ${add} new`;
+  await new Promise(done => { const f = now => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); cnt.textContent = songsTxt(Math.round(from + add * e)); tick.textContent = names[Math.floor(p * 40) % names.length] + '.mp3'; p < 1 ? requestAnimationFrame(f) : done(); }; requestAnimationFrame(f); });
+  onStick = from + add;
   desk.classList.remove('busy'); desk.classList.add('done');
-  cmsg.textContent = 'songs on the stick. It can be unplugged.'; tick.textContent = '';
+  cmsg.textContent = 'on the stick. It can be unplugged.'; tick.textContent = '';
   plug.textContent = 'Unplug'; busy = false;
 };
 
 /* ---- downloads, and the right one first */
 const R = 'https://github.com/fordpepper/mp3mkr/releases/latest/download/';
 const sys = [['Linux', 'linux-web', 'linux-web-lite.tar.gz', 'linux-terminal-lite'], ['macOS', 'macos-web', 'macos-web-lite.zip', 'macos-terminal-lite'], ['Windows', 'windows-web.exe', 'windows-web-lite.exe', 'windows-terminal-lite.exe'], ['Android', 'android.apk', '', '']];
-const heads = ['Web, everything built in', 'Web lite', 'Terminal lite'];
-$('#dl-rows').innerHTML = sys.map(s => `<tr><td>${s[0]}</td>${s.slice(1).map((f, i) => `<td data-k="${f ? heads[i] : ''}">${f ? `<a href="${R}mp3mkr-${f}">mp3mkr-${f}</a>` : ''}</td>`).join('')}</tr>`).join('');
+const heads = ['Web', 'Web lite', 'Terminal lite'];
+$('#dl-rows').innerHTML = sys.map(s => `<tr><td>${s[0]}</td>${s.slice(1).map((f, i) => f ? `<td data-k="${s[0] === 'Android' ? 'App' : heads[i]}"><a href="${R}mp3mkr-${f}">mp3mkr-${f}</a></td>` : '<td></td>').join('')}</tr>`).join('');
 const ua = navigator.userAgent;
 const mine = /Android/i.test(ua) ? ['Android', 'android.apk'] : /iPhone|iPad/i.test(ua) ? null : /Mac/i.test(ua) ? ['macOS', 'macos-web'] : /Win/i.test(ua) ? ['Windows', 'windows-web.exe'] : /Linux|X11/i.test(ua) ? ['Linux', 'linux-web'] : null;
-if (mine){ for (const id of ['#get', '#get2']){ const a = $(id); a.href = R + 'mp3mkr-' + mine[1]; a.innerHTML = `Download for ${mine[0]}`; } }
+if (mine){ for (const id of ['#get', '#get2']){ const a = $(id); a.href = R + 'mp3mkr-' + mine[1]; a.textContent = `Download for ${mine[0]}`; } }
 
 /* ---- the bar gets an edge once the page moves */
 addEventListener('scroll', () => $('#bar').classList.toggle('edge', scrollY > 8), {passive: true});
