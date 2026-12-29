@@ -159,7 +159,7 @@ pub fn check_playlist(id: &str) {
     let dir = pp.folder().unwrap();
     let man = load_manifest(&dir);
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id));
+    removed.retain(|id| !f.lost.contains(id) && !f.twins.contains(id));
     pp.added = added.len() as i64;
     pp.removed = removed.len() as i64;
     pp.pending = list_or_none(added.iter().take(100).map(|t| format!("{} - {}", t.artist, t.title)).collect());
@@ -503,7 +503,7 @@ fn sync_inner(id: &str) {
     let mut man = load_manifest(&dir);
     man.url = p.url.clone();
     let (added, mut removed) = diff(&dir, &f.tracks, &man);
-    removed.retain(|id| !f.lost.contains(id)); // taken off the service: the copy is all that is left
+    removed.retain(|id| !f.lost.contains(id) && !f.twins.contains(id)); // taken off the service: the copy is all that is left
     let renew = RENEW.lock().unwrap().remove(id);
     logf!("Syncing {}: {} new, {} removed", f.name, added.len(), removed.len());
     if added.is_empty() && removed.is_empty() && !renew {
@@ -855,6 +855,8 @@ fn find_songs(r: &Arc<SyncRun>, p: &Playlist, todo: Vec<Arc<Job>>) -> Vec<Arc<Jo
                         *j.alts.lock().unwrap() = x.alternatives();
                         m = x.best;
                     }
+                    // its upload in the playlist was taken off YouTube
+                    Err(e) if service == "youtube" && e.starts_with("no matching") => err = Some("taken off YouTube, and no other upload of it was found".into()),
                     Err(e) => err = Some(e),
                 }
             }

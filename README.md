@@ -17,9 +17,10 @@ tagged MP3 files in a folder — for MP3 players, car stereos and phones.
 - MP3s are made with 320 kbit/s, and loud songs are turned down just enough that nothing
   crackles. Files from before 4.0 were made with more noise: *Download again* on the
   playlist's page replaces them.
-- A song that is taken off YouTube stays in your folder. Songs that were gone before they could
-  be downloaded are listed by name, with the reason YouTube gives. Their names come from the
-  Internet Archive, which is asked for the video's number.
+- A song that is taken off YouTube stays in your folder. If the playlist has another upload of
+  it, that one is used, as YouTube Music does. Otherwise mp3mkr looks for another upload by the
+  song's name, which it gets from the Internet Archive. Only songs whose name cannot be found are
+  listed as taken off, with the reason YouTube gives.
 - *Check downloads* looks which songs are really there. The list shows every song of the
   playlist: `[x]` downloaded, `[ ]` not yet, `[!]` failed, `[-]` taken off YouTube.
 - The page looks like a terminal and has a prompt that takes links and commands (type `help`),

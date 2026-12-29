@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "mp3mkr"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "flate2",
  "getrandom",

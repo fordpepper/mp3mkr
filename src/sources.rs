@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 const COVER_SIZE: &str = "1000x1000"; // source size; the file gets the size chosen in settings
 
+#[derive(Default)]
 pub struct Fetched {
     pub name: String,
     pub cover: String,
@@ -19,6 +20,9 @@ pub struct Fetched {
     pub tracks: Vec<Track>,
     /// songs the list still has, but that cannot be played any more: copies on disk stay
     pub lost: HashSet<String>,
+    /// taken off too, but the list has another upload of the same song: hidden, as
+    /// YouTube Music hides them, and copies on disk stay
+    pub twins: HashSet<String>,
 }
 
 // ---------------------------------------------------------------- JSON helpers (keys like Go: any case)
@@ -228,7 +232,7 @@ fn fetch_apple(u: &str) -> Result<Fetched, String> {
     let Some(sections) = found.first() else {
         return Err("apple page: no data (is the playlist public?)".into());
     };
-    let mut f = Fetched { name: String::new(), cover: String::new(), warning: String::new(), tracks: vec![], lost: HashSet::new() };
+    let mut f = Fetched::default();
     let mut expected = 0usize;
     let mut seen = HashSet::new();
     for sec in arr(sections) {
@@ -676,7 +680,7 @@ fn fetch_spotify(u: &str) -> Result<Fetched, String> {
     let js = extract_script(&page, "__NEXT_DATA__")?;
     let d: Value = serde_json::from_str(&js).map_err(|e| format!("spotify page: {e}"))?;
     let e = path(&d, &["props", "pageProps", "state", "data", "entity"]);
-    let mut f = Fetched { name: s(get(e, "name")), cover: String::new(), warning: String::new(), tracks: vec![], lost: HashSet::new() };
+    let mut f = Fetched { name: s(get(e, "name")), ..Default::default() };
     if let Some(src) = arr(path(e, &["coverArt", "sources"])).first() {
         f.cover = s(get(src, "url"));
     }
@@ -833,7 +837,7 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
     args.extend(["--flat-playlist", "-J", "--no-warnings", "--", u].map(String::from));
     let out = crate::tools::run_tool(&crate::tools::ytdlp(), &args).map_err(|e| format!("yt-dlp: {e}"))?;
     let d: Value = serde_json::from_slice(&out).map_err(|e| format!("yt-dlp output: {e}"))?;
-    let mut f = Fetched { name: s(get(&d, "title")), cover: String::new(), warning: String::new(), tracks: vec![], lost: HashSet::new() };
+    let mut f = Fetched { name: s(get(&d, "title")), ..Default::default() };
     if let Some(t) = arr(get(&d, "thumbnails")).last() {
         f.cover = yt_cover(&s(get(t, "url")));
     }
@@ -845,7 +849,16 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
             continue;
         }
         if title0.is_empty() || title0 == "[Deleted video]" || title0 == "[Private video]" {
-            f.lost.insert(id);
+            // taken off YouTube: with a known name, another upload of the song is looked for
+            match crate::lost::get(&id).filter(|x| !x.title.is_empty()) {
+                Some(x) => {
+                    seen.insert(id.clone());
+                    f.tracks.push(Track { id, title: x.title, artist: x.artist, dur_ms: x.dur * 1000, index: f.tracks.len(), ..Default::default() });
+                }
+                None => {
+                    f.lost.insert(id);
+                }
+            }
             continue;
         }
         seen.insert(id.clone());
@@ -880,21 +893,40 @@ fn fetch_youtube(u: &str) -> Result<Fetched, String> {
     }
     if !f.lost.is_empty() {
         f.warning = match f.lost.len() {
-            1 => "1 song of this playlist was taken off YouTube, so it cannot be downloaded.".into(),
-            n => format!("{n} songs of this playlist were taken off YouTube, so they cannot be downloaded."),
+            1 => "1 song of this playlist was taken off YouTube and its name is not known, so it cannot be downloaded.".into(),
+            n => format!("{n} songs of this playlist were taken off YouTube and their names are not known, so they cannot be downloaded."),
         };
     }
-    let ids: Vec<String> = f.tracks.iter().map(|t| t.id.clone()).collect();
+    let ids: Vec<String> = f.tracks.iter().filter(|t| !t.ytid.is_empty()).map(|t| t.id.clone()).collect();
     let songs = ytm_songs(&ids);
     for t in f.tracks.iter_mut() {
         if let Some(x) = songs.get(&t.id) {
             apply_ytm(x, t);
         }
     }
+    hide_twins(&mut f);
     if f.cover.ends_with("/hq720.jpg") && !net::exists(&f.cover) {
         f.cover = format!("{}mqdefault.jpg", f.cover.trim_end_matches("hq720.jpg"));
     }
     Ok(f)
+}
+
+/// A song taken off YouTube that the list also has as another upload: YouTube
+/// Music hides it and plays the other one, which is downloaded anyway.
+fn hide_twins(f: &mut Fetched) {
+    let same = |a: &Track, b: &Track| {
+        let (x, y) = (first_artist(&a.artist).to_lowercase(), first_artist(&b.artist).to_lowercase());
+        similarity(&a.title, &b.title) >= 0.9 && (x.contains(&y) || y.contains(&x))
+    };
+    let twins: HashSet<String> = f.tracks.iter().filter(|t| t.ytid.is_empty() && f.tracks.iter().any(|o| !o.ytid.is_empty() && same(t, o))).map(|t| t.id.clone()).collect();
+    if twins.is_empty() {
+        return;
+    }
+    f.tracks.retain(|t| !twins.contains(&t.id));
+    for (i, t) in f.tracks.iter_mut().enumerate() {
+        t.index = i;
+    }
+    f.twins = twins;
 }
 
 /// A song's names, record and cover as YouTube Music shows them. A video keeps its
@@ -1475,6 +1507,20 @@ mod cover_tests {
         let mut t = Track { title: "Love".into(), artist: "Me".into(), cover: "thumb".into(), ..Default::default() };
         apply_ytm(&v, &mut t);
         assert!(t.exact && t.cover == "thumb" && t.artist == "Me" && v.album.is_empty());
+    }
+
+    /// A song taken off YouTube is hidden when the list has it as another upload too;
+    /// otherwise it stays, to be looked for (no video id).
+    #[test]
+    fn taken_off_twins() {
+        let t = |id: &str, title: &str, artist: &str, yt: bool| Track { id: id.into(), ytid: if yt { id.into() } else { String::new() }, title: title.into(), artist: artist.into(), ..Default::default() };
+        let mut f = Fetched {
+            tracks: vec![t("a", "First", "X", true), t("gone", "Old Hit", "Band", false), t("alone", "Old Song", "Y", false), t("b", "Old Hit", "Band & Friend", true)],
+            ..Default::default()
+        };
+        hide_twins(&mut f);
+        assert_eq!(f.tracks.iter().map(|t| (t.id.as_str(), t.index)).collect::<Vec<_>>(), [("a", 0), ("alone", 1), ("b", 2)]);
+        assert!(f.twins.contains("gone") && f.twins.len() == 1);
     }
 
     #[test]
