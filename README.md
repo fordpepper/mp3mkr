@@ -37,7 +37,12 @@ car stereos and phones.
   `[-]` taken off YouTube (with *brackets: remove* these are `✓`, `·`, `!` and `-`). *Songs*
   on the first page lists every song of every playlist.
 - When a new version is out, *update* shows up on the first page: it puts the new version in
-  place and starts it again. Nothing is changed before you choose it.
+  place and starts it again. *check for updates* at the bottom of *Settings* looks right away
+  and, when there is a newer version, puts it in place by itself. Nothing is changed before
+  you choose one of them. On Android the new version is downloaded into the app's cache and
+  handed to Android, and the file is deleted as soon as Android has read it, so no APK stays
+  on the phone. The first time Android asks to allow "Install unknown apps" for mp3mkr; from
+  Android 12 on it can then update without asking again.
 - The page in the browser is the terminal version's own screen: it looks the same and works
   the same, with the keyboard, or with clicks, taps, the mouse wheel and swipes. Nothing on it
   moves. Fourteen colour palettes (terminal, light, Arch, one made from your newest covers, …)

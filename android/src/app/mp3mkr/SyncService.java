@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.content.pm.ServiceInfo;
 import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
@@ -21,8 +22,11 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -67,6 +71,7 @@ public class SyncService extends Service {
         run.setShowBadge(false);
         nm.createNotificationChannel(run);
         nm.createNotificationChannel(new NotificationChannel(CH_NEWS, "Playlist changes", NotificationManager.IMPORTANCE_DEFAULT));
+        new File(getCacheDir(), APK).delete(); // a new version that was never put in place
         watchNetwork();
     }
 
@@ -147,6 +152,45 @@ public class SyncService extends Service {
             case "NEXT":
                 try { setAlarm(this, a.length >= 3 ? Long.parseLong(a[2]) : 0); } catch (NumberFormatException ignored) { }
                 break;
+            case "INSTALL":
+                if (a.length >= 3) install(new File(a[2]));
+                break;
+        }
+    }
+
+    /** The new version, downloaded and checked by the program into the cache. */
+    static final String APK = "mp3mkr-update.apk";
+
+    /**
+     * Hands the new version to Android and deletes the file right away: Android
+     * keeps its own copy until it is in place. Android 12 and newer put it in place
+     * without asking once "Install unknown apps" is allowed for mp3mkr; otherwise
+     * Android asks (InstallReceiver shows that).
+     */
+    private void install(File apk) {
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        int id = -1;
+        try {
+            PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            p.setAppPackageName(getPackageName());
+            p.setSize(apk.length());
+            if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            id = pi.createSession(p);
+            try (PackageInstaller.Session s = pi.openSession(id)) {
+                try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("mp3mkr.apk", 0, apk.length())) {
+                    byte[] b = new byte[1 << 16];
+                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                    s.fsync(out);
+                }
+                apk.delete();
+                int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                s.commit(PendingIntent.getBroadcast(this, 3, new Intent(this, InstallReceiver.class), f).getIntentSender());
+            }
+        } catch (Exception e) {
+            if (id >= 0) try { pi.abandonSession(id); } catch (Exception ignored) { }
+            InstallReceiver.failed(this, String.valueOf(e.getMessage()));
+        } finally {
+            apk.delete();
         }
     }
 

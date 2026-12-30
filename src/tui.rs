@@ -1406,8 +1406,6 @@ struct Screen {
     at: usize,
     pasting: bool,
     quit: bool,
-    /// a page of the web to open in the browser (on the phone: the new version)
-    go: String,
 }
 
 impl Screen {
@@ -1452,7 +1450,6 @@ impl Screen {
             at: 0,
             pasting: false,
             quit: false,
-            go: String::new(),
         }
     }
 
@@ -1547,7 +1544,7 @@ impl Screen {
                 v.push(gap(pick_row("palette", "colours", hint, &pals.iter().map(|(a, b)| (a.as_str(), b.clone())).collect::<Vec<_>>(), json!(now))));
                 v.push(text_row("ownColours", "own colours", "two colours like #1793d1 #e5a50a: the chosen and the new", ""));
                 let quit = if self.server { ("quit", "stops the server, nobody can use mp3mkr until it is started again") } else { ("quit", "stops mp3mkr") };
-                v.push(acts(vec![quit]));
+                v.push(acts(vec![("check for updates", ""), quit]));
                 v
             }
             Page::All => {
@@ -1802,6 +1799,9 @@ impl Screen {
             if let Some(a) = a.get(self.act).filter(|a| self.act > 0 || !self.syncing || a.0 == "settings") {
                 if a.0 == "update" {
                     return (format!("puts mp3mkr {} in place of this one and starts it again", self.update_to().unwrap_or_default()), DIM);
+                }
+                if a.0 == "check for updates" {
+                    return (format!("this is mp3mkr {}: looks for a newer one and puts it in place by itself", sources::s(&self.lv().snap["version"])), DIM);
                 }
                 return (a.1.into(), DIM);
             }
@@ -2451,12 +2451,13 @@ impl Screen {
                 self.post("/api/sync", json!({"id": id}));
             }
             "update" => {
-                if let Some(v) = self.post("/api/update", json!({})) {
-                    // the phone app gets the new version from the browser
-                    if let Some(u) = v["open"].as_str() {
-                        self.go = u.to_string();
-                    }
+                if self.post("/api/update", json!({})).is_some() {
                     self.say("getting the new version", DIM);
+                }
+            }
+            "check for updates" => {
+                if self.post("/api/update", json!({"check": true})).is_some() {
+                    self.say("looking for a new version", DIM);
                 }
             }
             "redo" => {
@@ -2792,13 +2793,10 @@ pub fn web_window(mut w: std::net::TcpStream, cols: usize, rows: usize, open: &s
             s.update();
         }
         let frame = s.draw(cols, rows);
-        if frame != last || !s.go.is_empty() {
+        if frame != last {
             let own = s.set.palettes.iter().find(|p| p.id == "own").map(|p| json!([p.a, p.b])).unwrap_or(Value::Null);
             let palette = if s.set.palette.is_empty() { "terminal" } else { s.set.palette.as_str() };
-            let mut msg = json!({"t": frame, "f": *s.fields.borrow(), "k": s.typing(), "m": s.page == Page::Main, "p": palette, "o": own});
-            if !s.go.is_empty() {
-                msg["go"] = json!(std::mem::take(&mut s.go));
-            }
+            let msg = json!({"t": frame, "f": *s.fields.borrow(), "k": s.typing(), "m": s.page == Page::Main, "p": palette, "o": own});
             ok = w.write_all(format!("event: frame\ndata: {msg}\n\n").as_bytes()).is_ok();
             last = frame;
             sent = Instant::now();
@@ -2933,9 +2931,10 @@ mod tests {
         s.click(y, x);
         assert_eq!(s.page, Page::Settings);
         assert!(!s.rows().iter().any(|r| r.focus == Focus::Set("pattern")));
-        // a choice; the colours of the page are there, and quitting asks twice
+        // a choice; the colours of the page are there, looking for updates, and quitting asks twice
         assert!(s.rows().iter().any(|r| r.focus == Focus::Set("palette")));
-        let (y, x) = place(&s, &Hit::Act(0)).unwrap();
+        assert!(s.rows().iter().any(|r| matches!(&r.kind, Kind::Acts(a) if a[0].0 == "check for updates" && a[1].0 == "quit")));
+        let (y, x) = place(&s, &Hit::Act(1)).unwrap();
         s.click(y, x);
         assert!(!s.quit && s.confirm == Some("quit"));
         s.click(y, x);

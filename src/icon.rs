@@ -1,6 +1,7 @@
 //! The mp3mkr icon (for Windows and the Mac app).
 
-/// The mp3mkr logo: three white bars on a dark rounded square (RGBA).
+/// The mp3mkr logo, as on the website: a blue record (a ring and its middle) on a
+/// dark blue rounded square (RGBA).
 pub fn rgba(size: usize) -> Vec<u8> {
     let s = size as f64;
     let in_round = |x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64| -> f64 {
@@ -10,26 +11,24 @@ pub fn rgba(size: usize) -> Vec<u8> {
         (0.5 - d).clamp(0.0, 1.0)
     };
     let m = s * 0.06;
-    let bars = [(0.34, 0.30), (0.50, 0.46), (0.66, 0.36)];
-    let bw = s * 0.105;
+    let q = s - 2.0 * m; // the square; the website's icon is 32 wide
+    let (bg, fg) = ([0x12, 0x26, 0x3a], [0x17, 0x93, 0xd1]);
     let mut px = vec![0u8; size * size * 4];
     for py in 0..size {
         for pxi in 0..size {
             let (x, y) = (pxi as f64 + 0.5, py as f64 + 0.5);
-            let a = in_round(x, y, m, m, s - m, s - m, s * 0.23);
+            let a = in_round(x, y, m, m, s - m, s - m, q * 7.0 / 32.0);
             if a == 0.0 {
                 continue;
             }
-            let mut w: f64 = 0.0;
-            for (bx, bh) in bars {
-                let cx = s * bx;
-                w = w.max(in_round(x, y, cx - bw / 2.0, s * 0.73 - s * bh, cx + bw / 2.0, s * 0.73, bw / 2.0));
-            }
-            let c = 18.0 + w * (255.0 - 18.0);
+            // how much of the pixel is inside a circle of radius r (in the website's units)
+            let d = (x - s / 2.0).hypot(y - s / 2.0);
+            let inside = |r: f64| (q * r / 32.0 + 0.5 - d).clamp(0.0, 1.0);
+            let w = inside(11.0) - inside(7.0) + inside(3.0);
             let i = (py * size + pxi) * 4;
-            px[i] = c as u8;
-            px[i + 1] = c as u8;
-            px[i + 2] = (c + 2.0 * (1.0 - w)) as u8;
+            for c in 0..3 {
+                px[i + c] = (bg[c] as f64 + w * (fg[c] as f64 - bg[c] as f64)).round() as u8;
+            }
             px[i + 3] = (255.0 * a) as u8;
         }
     }

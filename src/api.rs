@@ -150,6 +150,7 @@ pub fn post(path: &str, b: &Body) -> Result<Option<Value>, String> {
             push_state();
             Ok(None)
         }
+        "/api/update" if bbool(b, "check") => crate::update::check().map(Some),
         "/api/update" => crate::update::start().map(Some),
         "/api/term" => crate::tui::web_input(b).map(|_| None),
         "/api/quit" => {

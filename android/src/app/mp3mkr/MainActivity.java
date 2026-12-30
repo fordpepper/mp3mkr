@@ -31,6 +31,8 @@ public class MainActivity extends Activity {
     private boolean loaded;
     private String pendingAdd;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    /** On screen: Android's question about a new version may come up right away. */
+    static boolean shown;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -64,6 +66,11 @@ public class MainActivity extends Activity {
         else pendingAdd = link;
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        shown = true;
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (loaded && !SyncService.running()) { // mp3mkr stopped while out of sight: start it again
@@ -77,6 +84,7 @@ public class MainActivity extends Activity {
     /** Out of sight: the page lets go, so mp3mkr can stop when nothing needs it. */
     @Override protected void onStop() {
         super.onStop();
+        shown = false;
         if (loaded) web.evaluateJavascript("window.appHidden && appHidden()", null);
     }
 
@@ -173,13 +181,15 @@ public class MainActivity extends Activity {
     }
 
     private static String splash() {
-        String bg = "rgb(29,29,32)", fg = "rgb(23,147,209)", in = "black"; // loadData stops at a #
+        // the mp3mkr icon; loadData stops at a #, so no #colours
+        String bg = "rgb(29,29,32)", sq = "rgb(18,38,58)", fg = "rgb(23,147,209)";
+        String c = "border-radius:50%;display:grid;place-items:center;";
         return "<html><body style='margin:0;height:100vh;display:grid;place-items:center;background:" + bg + "'>"
-                + "<div style='width:64px;height:64px;background:" + fg + ";display:flex;align-items:flex-end;justify-content:center;gap:6px;padding-bottom:17px;box-sizing:border-box'>"
-                + "<i style='width:7px;height:22px;background:" + in + "'></i>"
-                + "<i style='width:7px;height:34px;background:" + in + "'></i>"
-                + "<i style='width:7px;height:26px;background:" + in + "'></i>"
-                + "</div></body></html>";
+                + "<div style='width:64px;height:64px;border-radius:14px;display:grid;place-items:center;background:" + sq + "'>"
+                + "<div style='width:44px;height:44px;" + c + "background:" + fg + "'>"
+                + "<div style='width:28px;height:28px;" + c + "background:" + sq + "'>"
+                + "<div style='width:12px;height:12px;" + c + "background:" + fg + "'></div>"
+                + "</div></div></div></body></html>";
     }
 
     /** Called from the page (window.mp3mkrApp). */
